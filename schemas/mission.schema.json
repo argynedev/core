@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mission.schema.json",
+  "title": "ARGYNE v1 mission input",
+  "description": "Structure only. The validators in @argyne/core also check rules that JSON Schema cannot express, such as unique ids and references. See README.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "missionId",
+    "service",
+    "base",
+    "head"
+  ],
+  "properties": {
+    "missionId": {
+      "$ref": "#/$defs/id"
+    },
+    "service": {
+      "$ref": "#/$defs/service"
+    },
+    "base": {
+      "$ref": "#/$defs/snapshot"
+    },
+    "head": {
+      "$ref": "#/$defs/snapshot"
+    },
+    "scenarios": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/scenario"
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "text": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "service": {
+      "enum": [
+        "AEGIS",
+        "RECON",
+        "TRACE",
+        "PROVING GROUND",
+        "ORBIT",
+        "FULL SPECTRUM"
+      ]
+    },
+    "scenario": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "role",
+        "action",
+        "expected",
+        "observed"
+      ],
+      "properties": {
+        "role": {
+          "$ref": "#/$defs/text"
+        },
+        "action": {
+          "$ref": "#/$defs/text"
+        },
+        "expected": {
+          "type": "boolean"
+        },
+        "observed": {
+          "type": "boolean"
+        }
+      }
+    },
+    "snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "release",
+        "source",
+        "files"
+      ],
+      "properties": {
+        "release": {
+          "type": "string",
+          "pattern": "\\S",
+          "maxLength": 1000
+        },
+        "source": {
+          "$ref": "#/$defs/text"
+        },
+        "artifact": {
+          "$ref": "#/$defs/text"
+        },
+        "deployment": {
+          "$ref": "#/$defs/text"
+        },
+        "provenance": {
+          "$ref": "#/$defs/text"
+        },
+        "files": {
+          "type": "object",
+          "description": "File name to content, as any JSON value.",
+          "propertyNames": {
+            "pattern": "\\S"
+          }
+        }
+      }
+    }
+  }
+}

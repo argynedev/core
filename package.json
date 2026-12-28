@@ -1,0 +1,30 @@
+{
+  "name": "@argyne/core",
+  "version": "1.0.0",
+  "description": "ARGYNE v1 mission, report and replay formats, canonical digest, validators, exports and offline verification. Local and simulated.",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./schemas/*": "./schemas/*",
+    "./fixtures/*": "./fixtures/*",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "argyne": "./src/cli.ts"
+  },
+  "scripts": {
+    "test": "node --test \"tests/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json",
+    "fixtures": "node scripts/build-fixtures.ts",
+    "argyne": "node src/cli.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "ajv": "^8.21.0",
+    "typescript": "^7.1.2"
+  }
+}

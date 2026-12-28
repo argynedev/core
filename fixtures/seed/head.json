@@ -1,0 +1,17 @@
+{
+  "artifact": "demo-head",
+  "deployment": "demo-base",
+  "files": {
+    "dependencies.json": {
+      "example-lib": "1.1"
+    },
+    "interface.json": [
+      "balance()",
+      "preview()"
+    ],
+    "notes.md": "Maintenance update"
+  },
+  "provenance": "self-declared",
+  "release": "head",
+  "source": "fictional/vault"
+}

@@ -1,0 +1,302 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "report.schema.json",
+  "title": "ARGYNE v1 report, minimal profile",
+  "description": "Structure only. The validators in @argyne/core also check rules that JSON Schema cannot express, such as unique ids and references. See README.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "missionId",
+    "service",
+    "simulation",
+    "coverage",
+    "evidence",
+    "findings"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "missionId": {
+      "$ref": "#/$defs/id"
+    },
+    "service": {
+      "$ref": "#/$defs/service"
+    },
+    "simulation": {
+      "type": "boolean"
+    },
+    "coverage": {
+      "enum": [
+        "complete",
+        "partial"
+      ]
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/evidence"
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/finding"
+      }
+    },
+    "agents": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/agentRun"
+      }
+    },
+    "assessments": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/assessment"
+      }
+    },
+    "releases": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "base",
+        "head"
+      ],
+      "properties": {
+        "base": {
+          "$ref": "#/$defs/releaseRef"
+        },
+        "head": {
+          "$ref": "#/$defs/releaseRef"
+        }
+      }
+    },
+    "scenarios": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/scenario"
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "text": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "agent": {
+      "enum": [
+        "SENTINEL",
+        "CORTEX",
+        "ORIGIN",
+        "MIRROR",
+        "NEXUS",
+        "DELTA"
+      ]
+    },
+    "service": {
+      "enum": [
+        "AEGIS",
+        "RECON",
+        "TRACE",
+        "PROVING GROUND",
+        "ORBIT",
+        "FULL SPECTRUM"
+      ]
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "path",
+        "release"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "path": {
+          "$ref": "#/$defs/text"
+        },
+        "release": {
+          "$ref": "#/$defs/text"
+        },
+        "pointer": {
+          "type": "string"
+        },
+        "excerpt": {
+          "type": "string"
+        }
+      }
+    },
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "agent",
+        "title",
+        "evidence"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "agent": {
+          "$ref": "#/$defs/agent"
+        },
+        "title": {
+          "$ref": "#/$defs/text"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "detail": {
+          "$ref": "#/$defs/text"
+        },
+        "impact": {
+          "enum": [
+            "info",
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        "confidence": {
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        "recommendation": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "assessment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "agent",
+        "check",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "agent": {
+          "$ref": "#/$defs/agent"
+        },
+        "check": {
+          "$ref": "#/$defs/text"
+        },
+        "status": {
+          "enum": [
+            "assessed",
+            "not_assessed"
+          ]
+        },
+        "reason": {
+          "$ref": "#/$defs/text"
+        }
+      },
+      "if": {
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "const": "not_assessed"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "reason"
+        ]
+      }
+    },
+    "agentRun": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "callsign",
+        "version",
+        "scope",
+        "status"
+      ],
+      "properties": {
+        "callsign": {
+          "$ref": "#/$defs/agent"
+        },
+        "version": {
+          "$ref": "#/$defs/text"
+        },
+        "scope": {
+          "$ref": "#/$defs/text"
+        },
+        "status": {
+          "enum": [
+            "completed",
+            "incomplete"
+          ]
+        }
+      }
+    },
+    "releaseRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "release",
+        "digest"
+      ],
+      "properties": {
+        "release": {
+          "$ref": "#/$defs/text"
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "scenario": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "role",
+        "action",
+        "expected",
+        "observed"
+      ],
+      "properties": {
+        "role": {
+          "$ref": "#/$defs/text"
+        },
+        "action": {
+          "$ref": "#/$defs/text"
+        },
+        "expected": {
+          "type": "boolean"
+        },
+        "observed": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,14 @@
+[
+  {
+    "action": "view",
+    "expected": true,
+    "observed": true,
+    "role": "reader"
+  },
+  {
+    "action": "approve",
+    "expected": false,
+    "observed": true,
+    "role": "reader"
+  }
+]

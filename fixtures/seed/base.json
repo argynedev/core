@@ -1,0 +1,16 @@
+{
+  "artifact": "demo-base",
+  "deployment": "demo-base",
+  "files": {
+    "dependencies.json": {
+      "example-lib": "1.0"
+    },
+    "interface.json": [
+      "balance()"
+    ],
+    "notes.md": "Maintenance update"
+  },
+  "provenance": "self-declared",
+  "release": "base",
+  "source": "fictional/vault"
+}

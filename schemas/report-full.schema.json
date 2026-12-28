@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "report-full.schema.json",
+  "title": "ARGYNE v1 report, full profile",
+  "description": "The minimal report with every optional field except scenarios required. Structure only. The validators in @argyne/core also check rules that JSON Schema cannot express, such as unique ids and references. See README.md.",
+  "$ref": "report.schema.json",
+  "required": [
+    "agents",
+    "assessments",
+    "releases"
+  ],
+  "properties": {
+    "evidence": {
+      "items": {
+        "required": [
+          "pointer",
+          "excerpt"
+        ]
+      }
+    },
+    "findings": {
+      "items": {
+        "required": [
+          "detail",
+          "impact",
+          "confidence",
+          "recommendation"
+        ]
+      }
+    },
+    "agents": {
+      "minItems": 1
+    },
+    "assessments": {
+      "minItems": 1,
+      "items": {
+        "required": [
+          "reason"
+        ]
+      }
+    }
+  }
+}

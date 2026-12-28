@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "replay.schema.json",
+  "title": "ARGYNE v1 replay",
+  "description": "Structure only. The validators in @argyne/core also check rules that JSON Schema cannot express, such as unique ids and references. See README.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "missionId",
+    "events"
+  ],
+  "properties": {
+    "missionId": {
+      "$ref": "#/$defs/id"
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "second",
+          "agent",
+          "findings"
+        ],
+        "properties": {
+          "second": {
+            "type": "number",
+            "minimum": 0
+          },
+          "agent": {
+            "$ref": "#/$defs/agent"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/id"
+            },
+            "uniqueItems": true
+          },
+          "label": {
+            "$ref": "#/$defs/text"
+          },
+          "assessments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/id"
+            },
+            "uniqueItems": true
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "text": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "agent": {
+      "enum": [
+        "SENTINEL",
+        "CORTEX",
+        "ORIGIN",
+        "MIRROR",
+        "NEXUS",
+        "DELTA"
+      ]
+    }
+  }
+}
