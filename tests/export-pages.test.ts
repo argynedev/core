@@ -453,7 +453,7 @@ test('HTML: each page has headings that say where one is, without a missing leve
 })
 
 test('HTML: the style keeps long words, wide names and printed sheets in order', () => {
-  // Measured in a browser, see HANDOFF.md. This only holds the rules that did it.
+  // Measured in a browser. This only holds the rules that did it.
   const style = /<style>([\s\S]*?)<\/style>/.exec(exportHtml(report('v1/complete')))![1]!
   assert.match(style, /\.cover strong \{[^}]*min-width: 0; overflow-wrap: anywhere;/)
   assert.match(style, /\.hero \{ min-height: 284px;/)
