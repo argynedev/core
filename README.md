@@ -194,4 +194,4 @@ The PDF is stricter, because it marks whatever its font cannot draw distinctly. 
 
 ## Before publishing
 
-This package is private and unpublished. Node does not run TypeScript from inside `node_modules`, so a registry release needs a JavaScript build. A local `file:` dependency works because npm links to this folder. A licence has not been chosen.
+This package is not on npm yet. Node does not run TypeScript from inside `node_modules`, so a registry release needs a JavaScript build. A local `file:` dependency works because npm links to this folder. MIT licence, see [LICENSE](LICENSE).
