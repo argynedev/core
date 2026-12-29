@@ -53,6 +53,10 @@ function checkPdfStructure(bytes: Uint8Array): void {
   }
 }
 
+/** An example as a report of real checks, whose own texts do not speak of a simulation. */
+const withoutTheWord = (set: (typeof SETS)[number]): Report =>
+  ({ ...JSON.parse(JSON.stringify({ ...report(set), simulation: undefined }).replace(/simulat\w*|locally/gi, 'x')), simulation: false })
+
 const readable = {
   html: (r: Report) => exportHtml(r).replace(/<style>[\s\S]*?<\/style>/, '').replace(/<[^>]+>/g, ' ')
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&'),
@@ -66,7 +70,7 @@ for (const [format, read] of Object.entries(readable)) {
       const value = report(set)
       const text = squash(read(value))
       const expected = [
-        'SIMULATED RESULT', 'not a safety certification', value.missionId, value.service, digestIn(`${set}/report.sha256`),
+        'SIMULATED RESULT', 'It is not a production result.', value.missionId, value.service, digestIn(`${set}/report.sha256`),
         value.releases!.base.digest, value.releases!.head.digest,
         ...value.findings.flatMap((f) => [f.id, f.title, f.detail!, f.recommendation!, f.impact!, f.confidence!]),
         ...value.evidence.flatMap((e) => [e.id, e.path, e.pointer!, e.excerpt!]),
@@ -94,9 +98,17 @@ for (const [format, read] of Object.entries(readable)) {
     assert.doesNotMatch(text, /\bis (safe|secure)\b|\bno (issues|problems|vulnerabilities)\b|\bpassed\b|\bcertified\b/i)
   })
 
-  test(`${format}: a report marked as not simulated still carries the notice, and a warning`, () => {
-    const text = squash(read({ ...report('v1/complete'), simulation: false }))
-    assert.ok(text.includes('SIMULATEDRESULT') && text.includes(squash('The report itself sets simulation to false')))
+  test(`${format}: a report of real rule checks says so instead, and keeps every limit`, () => {
+    for (const set of SETS) {
+      const [real, simulated] = [false, true].map((simulation) => squash(read({ ...report(set), simulation }))) as [string, string]
+      assert.ok(real.includes(squash('Fixed rule checks of the files that were supplied.')), set)
+      assert.ok(!simulated.includes(squash('Fixed rule checks')), set)
+      for (const text of [real, simulated]) assert.doesNotMatch(text, /professional ?audit|certification/i, set)
+      assert.doesNotMatch(squash(read(withoutTheWord(set))), /simulat|production ?result|locally/i, set)
+      for (const limit of ['What this report does not show', 'An absence of findings is not evidence that problems are absent.', 'It does not show who issued the report.']) {
+        assert.ok(real.includes(squash(limit)), limit)
+      }
+    }
   })
 
   test(`${format}: hidden and direction-changing characters are made visible`, () => {
@@ -105,6 +117,14 @@ for (const [format, read] of Object.entries(readable)) {
     assert.doesNotMatch(text, /[\u0000\u001B\u200B\u202E]/)
   })
 }
+
+test('the title of a file says "Simulated" only for a simulated report', () => {
+  for (const [simulation, title] of [[true, 'Simulated ARGYNE report '], [false, 'ARGYNE report ']] as const) {
+    const value = { ...report('v1/complete'), simulation }
+    assert.ok(exportHtml(value).includes(`<title>${title}${value.missionId}</title>`))
+    assert.ok(Buffer.from(exportPdf(value)).toString('latin1').includes(`/Title (${title}${value.missionId})`))
+  }
+})
 
 test('exports are deterministic and do not depend on key order', () => {
   const value = report('v1/incomplete')
@@ -166,6 +186,16 @@ test('PDF: long reports are paginated, numbered and complete, and nothing leaves
   const pages = pdfPages(bytes)
   assert.ok(pages.length > 5)
   pages.forEach((lines, i) => assert.equal(lines.at(-1), `Simulated result. Coverage: complete. Page ${i + 1} of ${pages.length}`))
+  // The footer of a report of real checks has two lines, which stay on the page and below its text.
+  const real = exportPdf({ ...value, simulation: false })
+  checkPdfStructure(real)
+  const realPages = pdfPages(real)
+  assert.equal(realPages.length, pages.length)
+  realPages.forEach((lines, i) => assert.deepEqual(lines.slice(-2), [
+    'Fixed rule checks of the files that were supplied.', `Coverage: complete. Page ${i + 1} of ${pages.length}`,
+  ]))
+  assert.equal(Buffer.from(real).toString('latin1').match(/\/F1 8 Tf 50 42 Td .*\n.*\/F1 8 Tf 50 32 Td /g)!.length, pages.length)
+
   const text = pdfText(bytes)
   for (let i = 0; i < 400; i++) assert.match(text, new RegExp(`\\bsentence-${i}\\b`))
   // Three findings cite this evidence, so its excerpt appears three times.

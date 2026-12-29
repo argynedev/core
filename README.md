@@ -2,7 +2,7 @@
 
 The ARGYNE v1 formats for missions, reports and replays, with validators, a canonical digest, report exports and an offline command-line verifier.
 
-**Everything here is local and simulated.** The example project is fictional. A matching digest shows that a copy is unaltered. It does not show who issued a report or that any software is safe.
+**The examples here are local and simulated.** The example project is fictional. A matching digest shows that a copy is unaltered. It does not show who issued a report or that any software is safe.
 
 Requires Node 24 or later. There are no runtime dependencies.
 
@@ -159,8 +159,9 @@ The fixtures use two conventions of their own. `pointer` is a JSON Pointer into 
 
 ## Exports
 
-HTML, Markdown and PDF are built from the report alone through one shared document model, so they carry the same facts. Each one states that the result is simulated, shows the coverage and lists every check that was not assessed. An invalid report is refused.
+HTML, Markdown and PDF are built from the report alone through one shared document model, so they carry the same facts. Each one states whether the result is simulated, shows the coverage and lists every check that was not assessed. An invalid report is refused.
 
+- A report with `"simulation": false` says "Fixed rule checks of the files that were supplied." The verifier says it too. Only the service that runs a mission may set `simulation: false` in the mission, never the person who supplies the files. A mission takes no other value, and without the field its report is marked as simulated.
 - Evidence is printed under every finding that cites it. If long evidence is cited so often that the repeats pass one million characters, later findings point to the first copy instead.
 - Input text is escaped in every format, and Markdown text is never turned into a link.
 - Characters that are invisible, look blank or change text direction appear as code points such as `[U+202E]`. Windows line endings are shown as ordinary line breaks.

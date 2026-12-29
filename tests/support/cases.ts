@@ -78,6 +78,11 @@ export const REPLAY_RULES: Case[] = [
 ]
 
 export const MISSION_SHAPE: Case[] = [
+  { name: 'simulation true', change: (m) => { m.simulation = true }, path: '$.simulation', code: 'value' },
+  { name: 'simulation as a string', change: (m) => { m.simulation = 'false' }, path: '$.simulation', code: 'value' },
+  { name: 'simulation as null', change: (m) => { m.simulation = null }, path: '$.simulation', code: 'value' },
+  { name: 'simulation as zero', change: (m) => { m.simulation = 0 }, path: '$.simulation', code: 'value' },
+  { name: 'simulation in a release', change: (m) => { m.head.simulation = false }, path: '$.head.simulation', code: 'unknown_key' },
   { name: 'release name of 1,001 characters', change: (m) => { m.head.release = 'r'.repeat(1001) }, path: '$.head.release', code: 'length' },
   { name: 'missing head', change: (m) => { delete m.head }, path: '$.head', code: 'required' },
   { name: 'unknown service', change: (m) => { m.service = 'STAKING' }, path: '$.service', code: 'value' },

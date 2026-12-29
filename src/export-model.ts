@@ -19,7 +19,14 @@ export type Block =
 export type Row = [label: string, value: string, exact?: true]
 
 export const SIMULATED_NOTICE =
-  `SIMULATED RESULT. ${NAME} produced this report locally from supplied inputs. It is not a production result or a professional audit.`
+  `SIMULATED RESULT. ${NAME} produced this report locally from supplied inputs. It is not a production result.`
+
+/** For a report that is not marked as simulated: the notice, the PDF's footer and the command line. */
+export const RULE_CHECK_NOTICE =
+  'Fixed rule checks of the files that were supplied.'
+
+/** The title of the file, for a browser tab or a PDF reader. */
+export const fileTitle = (report: Report): string => `${report.simulation ? 'Simulated ' : ''}${NAME} report ${report.missionId}`
 
 /**
  * Characters that are invisible, look blank, or can reorder the text around them: controls, soft
@@ -63,10 +70,7 @@ function blocks(report: Report): Block[] {
   let repeated = 0
 
   out.push({ kind: 'title', text: `${NAME} ${report.service} report` })
-  out.push({ kind: 'notice', text: SIMULATED_NOTICE })
-  if (!report.simulation) {
-    out.push({ kind: 'notice', text: `The report itself sets simulation to false. ${NAME} v1 only produces simulated results, so treat this one as simulated.` })
-  }
+  out.push({ kind: 'notice', text: report.simulation ? SIMULATED_NOTICE : RULE_CHECK_NOTICE })
   facts(
     ['Mission', report.missionId],
     ['Service', report.service],
@@ -167,7 +171,7 @@ function blocks(report: Report): Block[] {
   }
 
   heading(2, 'What this report does not show')
-  say('This report describes only the checks it lists, on the inputs that were supplied. It is not a safety certification, and an absence of findings is not evidence that problems are absent.')
+  say('This report describes only the checks it lists, on the inputs that were supplied. An absence of findings is not evidence that problems are absent.')
   facts(['Report SHA-256', digestHex(canonicalBytes(report))])
   say('The digest belongs to the canonical JSON report, not to this file. A matching digest shows that a JSON copy is unaltered. It does not show who issued the report.')
   return out

@@ -4,8 +4,7 @@
  * European text only. Every other character is printed as its code point, for example [U+4E2D],
  * and the document says so on its first page.
  */
-import { buildDocument, codePoint, visible, type Block } from './export-model.ts'
-import { NAME } from './name.ts'
+import { buildDocument, codePoint, fileTitle, RULE_CHECK_NOTICE, visible, type Block } from './export-model.ts'
 import type { Report } from './types.ts'
 
 const PAGE = { width: 595, height: 842, margin: 50, bottom: 60 } // A4 in points
@@ -246,11 +245,15 @@ export function exportPdf(report: Report): Uint8Array<ArrayBuffer> {
     `<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_, i) => `${6 + i * 2} 0 R`).join(' ')}] >>`,
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>',
-    `<< /Title ${literal(`Simulated ${NAME} report ${report.missionId}`)} /Producer (@argyne/core) >>`,
+    `<< /Title ${literal(fileTitle(report))} /Producer (@argyne/core) >>`,
   ]
   pages.forEach((lines, i) => {
-    const footer = `Simulated result. Coverage: ${report.coverage}. Page ${i + 1} of ${pages.length}`
-    const content = [...lines, `BT /F1 8 Tf ${PAGE.margin} 32 Td ${literal(footer)} Tj ET`].join('\n')
+    const last = `Coverage: ${report.coverage}. Page ${i + 1} of ${pages.length}`
+    // The longer notice needs a line of its own.
+    const footer = report.simulation ? [`Simulated result. ${last}`] : [RULE_CHECK_NOTICE, last]
+    const content = [
+      ...lines, ...footer.map((line, n) => `BT /F1 8 Tf ${PAGE.margin} ${32 + (footer.length - 1 - n) * 10} Td ${literal(line)} Tj ET`),
+    ].join('\n')
     objects.push(
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE.width} ${PAGE.height}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${7 + i * 2} 0 R >>`,
       `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,

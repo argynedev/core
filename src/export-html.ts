@@ -1,5 +1,4 @@
-import { buildDocument, type Block } from './export-model.ts'
-import { NAME } from './name.ts'
+import { buildDocument, fileTitle, type Block } from './export-model.ts'
 import type { Report } from './types.ts'
 
 const ENTITIES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
@@ -42,7 +41,7 @@ export function exportHtml(report: Report): string {
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Simulated ${escape(NAME)} report ${escape(report.missionId)}</title>
+<title>${escape(fileTitle(report))}</title>
 <style>${STYLE}</style>
 </head>
 <body>

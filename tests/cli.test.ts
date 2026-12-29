@@ -34,6 +34,16 @@ test('verify accepts each fixture with its recorded digest', () => {
   }
 })
 
+test('verify says what kind of report it is', () => {
+  const value = { ...report('v1/complete'), simulation: false }
+  const run = argyne('verify', save('real.json', canonicalBytes(value)), digestHex(canonicalBytes(value)))
+  assert.equal(run.code, 0, run.err)
+  assert.match(run.out, /^  Fixed rule checks of the files that were supplied\.$/m)
+  assert.match(run.out, /does not show who issued the report, and it is not a safety result/)
+  assert.doesNotMatch(run.out, /simulat/i)
+  assert.doesNotMatch(argyne('verify', REPORT, DIGEST).out, /Fixed rule checks/)
+})
+
 test('verify accepts an uppercase digest', () => {
   assert.equal(argyne('verify', REPORT, DIGEST.toUpperCase()).code, 0)
 })

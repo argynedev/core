@@ -24,6 +24,12 @@ test('schemas accept every fixture that the validators accept', () => {
   assert.ok(accepts('replay', jsonOf('seed/replay.json')), ajv.errorsText())
 })
 
+test('the schema and the validator accept a mission with simulation false', () => {
+  const value = { ...mission('v1/complete'), simulation: false }
+  assert.ok(accepts('mission', value), ajv.errorsText())
+  assert.deepEqual(validateMission(value), [])
+})
+
 test('the full schema and the full profile name the same missing fields in the seed', () => {
   const seed = jsonOf('seed/report.json')
   assert.equal(accepts('report-full', seed), false)
@@ -88,7 +94,7 @@ test('schemas and validators agree on every single-field deletion and replacemen
   compare(checkReplay, (label) => {
     assert.equal(accepts('replay', checkReplay), structural(validateReplay(checkReplay, report('v1/incomplete'))).length === 0, label)
   })
-  const checkMission = { ...mission('v1/incomplete'), scenarios: jsonOf('seed/scenarios.json') }
+  const checkMission = { ...mission('v1/incomplete'), scenarios: jsonOf('seed/scenarios.json'), simulation: false }
   compare(checkMission, (label) => {
     assert.equal(accepts('mission', checkMission), validateMission(checkMission).length === 0, label)
   })

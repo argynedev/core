@@ -322,8 +322,9 @@ export function validateMission(input: unknown): ValidationIssue[] {
       base: snapshot,
       head: snapshot,
       scenarios: c.list(scenarioCheck(c)),
+      simulation: (v, p) => v === false || c.add(p, 'value', `must be false or left out, got ${show(v)}`),
     },
-    ['scenarios'],
+    ['scenarios', 'simulation'],
   )(input, '$')
   return c.finish()
 }

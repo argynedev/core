@@ -3,8 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import type { ValidationIssue } from './canonical.ts'
-import { visible } from './export-model.ts'
-import { NAME } from './name.ts'
+import { RULE_CHECK_NOTICE, visible } from './export-model.ts'
 import { digestHex } from './sha256.ts'
 import { parseJson, parseReport } from './parse.ts'
 import { validateMission, validateReplay } from './validate.ts'
@@ -66,7 +65,7 @@ function verify(path: string, expectedInput: string): string {
     `  sha256   ${actual}`,
     `  mission  ${report.missionId}`,
     `  coverage ${report.coverage}`,
-    `  ${report.simulation ? 'This is a simulated report.' : `The report sets simulation to false. ${NAME} v1 only produces simulated results.`}`,
+    `  ${report.simulation ? 'This is a simulated report.' : RULE_CHECK_NOTICE}`,
     'A match shows that this copy is unaltered. It does not show who issued the report, and it is not a safety result.',
   ].join('\n')
 }

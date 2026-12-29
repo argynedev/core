@@ -43,6 +43,11 @@ export interface MissionInput {
   base: ReleaseSnapshot
   head: ReleaseSnapshot
   scenarios?: Scenario[]
+  /**
+   * Only `false`, and only from the service that runs the mission, never from the person who supplies the files. The
+   * report is then marked as a real result of the rule checks. Without it, the report is marked as simulated.
+   */
+  simulation?: false
 }
 
 export interface Evidence {

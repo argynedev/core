@@ -29,6 +29,10 @@
       "items": {
         "$ref": "#/$defs/scenario"
       }
+    },
+    "simulation": {
+      "description": "Only false, and only from the service that runs the mission. Without it, the report is marked as simulated.",
+      "const": false
     }
   },
   "$defs": {
