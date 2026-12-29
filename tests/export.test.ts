@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { ArgyneValidationError, canonicalBytes, digestHex, exportHtml, exportMarkdown, exportPdf, type Report } from '../src/index.ts'
 import { SETS, digestIn, jsonOf, report } from './support/fixtures.ts'
+import { latin1, pdfPages, pdfText } from './support/pdf.ts'
 
 const HOSTILE = `<script>alert(1)</script><img src=x onerror=alert(1)> "'& [x](javascript:alert(1)) ![i](http://evil.example/i) \`code\` **bold** <!-- --> | # $x$ @someone www.evil.example _www.evil.example a_www.evil.example WWW.evil.example`
 
@@ -25,17 +26,6 @@ function withText(text: string): Report {
   return value
 }
 
-const latin1 = (bytes: Uint8Array) => Buffer.from(bytes).toString('latin1')
-
-/** The strings a PDF draws, page by page, decoded from its own content streams. */
-function pdfPages(bytes: Uint8Array): string[][] {
-  return [...latin1(bytes).matchAll(/stream\n([\s\S]*?)\nendstream/g)].map((stream) =>
-    [...stream[1]!.matchAll(/Td \(((?:\\.|[^\\)])*)\) Tj/g)].map((m) => {
-      const raw = m[1]!.replace(/\\(\d{3}|.)/g, (_, code: string) => (code.length === 3 ? String.fromCharCode(parseInt(code, 8)) : code))
-      return new TextDecoder('windows-1252').decode(Buffer.from(raw, 'latin1'))
-    }))
-}
-const pdfText = (bytes: Uint8Array) => pdfPages(bytes).flat().join(' ')
 const squash = (text: string) => text.replace(/\s+/g, '')
 
 /** Reads the cross-reference table and checks that every entry points at its object. */
@@ -72,18 +62,23 @@ for (const [format, read] of Object.entries(readable)) {
       const expected = [
         'SIMULATED RESULT', 'It is not a production result.', value.missionId, value.service, digestIn(`${set}/report.sha256`),
         value.releases!.base.digest, value.releases!.head.digest,
-        ...value.findings.flatMap((f) => [f.id, f.title, f.detail!, f.recommendation!, f.impact!, f.confidence!]),
+        ...value.findings.flatMap((f) => [f.id, f.title, f.detail!, f.recommendation!]),
         ...value.evidence.flatMap((e) => [e.id, e.path, e.pointer!, e.excerpt!]),
         ...value.assessments!.flatMap((a) => [a.id, a.check, a.reason!]),
         ...value.agents!.flatMap((a) => [a.callsign, a.scope, a.version]),
       ]
       for (const item of expected) assert.ok(text.includes(squash(item)), `${set}: ${item}`)
+      // Labels can be in capitals. HTML and PDF name the two levels in one line, Markdown in a list.
+      for (const f of value.findings) {
+        const levels = format === 'markdown' ? `**Impact:** ${f.impact}- **Confidence:** ${f.confidence}` : `${f.impact}${f.impact === 'info' ? '' : ' impact'} / ${f.confidence} confidence`
+        assert.ok(text.toLowerCase().includes(squash(levels).toLowerCase()), `${set}: ${levels}`)
+      }
     }
   })
 
   test(`${format}: coverage and each check not assessed are stated`, () => {
     const partial = squash(read(report('v1/incomplete')))
-    assert.ok(partial.includes('CoveragePartial') || partial.includes('**Coverage:**Partial'))
+    assert.match(partial, /CoveragePartial|\*\*Coverage:\*\*Partial/i)
     assert.ok(partial.includes(squash('2 checks could not be assessed')))
     const complete = squash(read(report('v1/complete')))
     assert.ok(complete.includes(squash('Complete for the checks listed')))
@@ -105,7 +100,7 @@ for (const [format, read] of Object.entries(readable)) {
       assert.ok(!simulated.includes(squash('Fixed rule checks')), set)
       for (const text of [real, simulated]) assert.doesNotMatch(text, /professional ?audit|certification/i, set)
       assert.doesNotMatch(squash(read(withoutTheWord(set))), /simulat|production ?result|locally/i, set)
-      for (const limit of ['What this report does not show', 'An absence of findings is not evidence that problems are absent.', 'It does not show who issued the report.']) {
+      for (const limit of ['What this report does not show', 'This report describes only the checks it lists, on the inputs that were supplied.', 'It does not show who issued the report.']) {
         assert.ok(real.includes(squash(limit)), limit)
       }
     }
@@ -152,8 +147,11 @@ test('HTML: input cannot create elements, attributes or entities', () => {
   assert.deepEqual(tags(exportHtml(withText(HOSTILE))), tags(exportHtml(plain)))
   const html = exportHtml(withText(HOSTILE))
   assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'))
-  assert.ok(html.includes("default-src 'none'"))
-  assert.doesNotMatch(html, /<script|<img|<a |<link|<iframe/i)
+  assert.ok(html.includes(`content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"`))
+  assert.doesNotMatch(html, /<script|<img|<link|<iframe/i)
+  // Its links lead to its own parts, and its one picture is in the file.
+  for (const [tag] of html.matchAll(/<a [^>]*>/g)) assert.match(tag, /^<a (?:class="\w+" )?href="#[pf]\d+">$/)
+  assert.deepEqual([...html.matchAll(/url\((.{0,23})/g)].map((m) => m[1]), ['data:image/jpeg;base64,'])
   assert.ok(exportHtml(withText('&lt;b&gt;')).includes('&amp;lt;b&amp;gt;'))
 })
 
@@ -185,24 +183,23 @@ test('PDF: long reports are paginated, numbered and complete, and nothing leaves
   const bytes = exportPdf(value)
   const pages = pdfPages(bytes)
   assert.ok(pages.length > 5)
-  pages.forEach((lines, i) => assert.equal(lines.at(-1), `Simulated result. Coverage: complete. Page ${i + 1} of ${pages.length}`))
-  // The footer of a report of real checks has two lines, which stay on the page and below its text.
+  const two = (number: number) => String(number).padStart(2, '0')
+  const footer = (i: number) => `COMPLETE COVERAGE / ${two(i + 1)} \u2014 ${two(pages.length)}`
+  pages.forEach((lines, i) => assert.deepEqual(lines.slice(-2), [value.missionId, `SIMULATED RESULT / ${footer(i)}`]))
+  // The notice of a simulated report takes room on the cover only.
   const real = exportPdf({ ...value, simulation: false })
   checkPdfStructure(real)
   const realPages = pdfPages(real)
   assert.equal(realPages.length, pages.length)
-  realPages.forEach((lines, i) => assert.deepEqual(lines.slice(-2), [
-    'Fixed rule checks of the files that were supplied.', `Coverage: complete. Page ${i + 1} of ${pages.length}`,
-  ]))
-  assert.equal(Buffer.from(real).toString('latin1').match(/\/F1 8 Tf 50 42 Td .*\n.*\/F1 8 Tf 50 32 Td /g)!.length, pages.length)
+  realPages.forEach((lines, i) => assert.deepEqual(lines.slice(-2), [value.missionId, footer(i)]))
 
   const text = pdfText(bytes)
   for (let i = 0; i < 400; i++) assert.match(text, new RegExp(`\\bsentence-${i}\\b`))
   // Three findings cite this evidence, so its excerpt appears three times.
   assert.equal(text.match(/¤/g)!.length, 6000)
-  for (const [, x, y] of latin1(bytes).matchAll(/Tf (\d+) (\d+) Td/g)) {
-    assert.ok(Number(x) >= 50 && Number(y) >= 32 && Number(y) <= 800, `${x},${y}`)
-  }
+  const places = [...latin1(bytes).matchAll(/Tf ([\d.]+) ([\d.]+) Td/g)]
+  assert.ok(places.length > 400)
+  for (const [, x, y] of places) assert.ok(Number(x) >= 33 && Number(x) < 559 && Number(y) >= 14 && Number(y) <= 820, `${x},${y}`)
 })
 
 test('PDF: Western European text is drawn as written', () => {
@@ -248,7 +245,7 @@ test('PDF: an independent reader places every word inside the margins', { skip: 
   assert.equal(run.status, 0)
   const words = [...run.stdout.matchAll(/xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)"/g)].map((m) => m.slice(1).map(Number))
   assert.ok(words.length > 200)
-  for (const [left, top, right, bottom] of words) assert.ok(left! >= 49 && top! >= 40 && right! <= 546 && bottom! <= 815, `${left},${top},${right},${bottom}`)
+  for (const [left, top, right, bottom] of words) assert.ok(left! >= 32 && top! >= 20 && right! <= 560 && bottom! <= 830, `${left},${top},${right},${bottom}`)
 })
 
 /** The one hidden-character set, written out here independently of the source. Ranges are inclusive. */
@@ -284,7 +281,7 @@ test('the PDF marks every hidden character too', () => {
   const value = report('v1/complete')
   const codes = HIDDEN.flatMap(([from, to]) => Array.from({ length: to - from + 1 }, (_, i) => from + i))
   value.findings[0]!.detail = codes.map((code) => `x${String.fromCodePoint(code)}`).join('')
-  const text = squash(pdfPages(exportPdf(value)).flatMap((lines) => lines.slice(0, -1)).join('')) // without the footers
+  const text = squash(pdfPages(exportPdf(value), 'body').flat().join('')) // without the labels and footers
   assert.ok(text.includes(codes.map((code) => `x[U+${code.toString(16).toUpperCase().padStart(4, '0')}]`).join('')))
 })
 
@@ -292,7 +289,7 @@ test('real right-to-left text, joiners and emoji keep their characters', () => {
   const sample = 'שלום 1.4.0 \u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645 👩\u200D💻 ❤\uFE0F'
   const value = report('v1/complete')
   value.findings[0]!.detail = sample
-  assert.ok(exportHtml(value).includes(`<dd dir="auto">${sample}</dd>`))
+  assert.ok(exportHtml(value).includes(`<p dir="auto">${sample}</p>`))
   assert.ok(exportMarkdown(value).includes(sample))
 })
 
@@ -308,8 +305,8 @@ test('HTML: a marked character does not change the direction of the text around 
   value.findings[0]!.detail = '\u200F1.4.0 → 1.5.0'
   value.findings[1]!.detail = '\u200Fשלום 1.4.0'
   const html = exportHtml(value)
-  assert.ok(html.includes('<dd dir="auto"><bdi>[U+200F]</bdi>1.4.0 → 1.5.0</dd>'))
-  assert.ok(html.includes('<dd dir="auto"><bdi>[U+200F]</bdi>שלום 1.4.0</dd>'))
+  assert.ok(html.includes('<p dir="auto"><bdi>[U+200F]</bdi>1.4.0 → 1.5.0</p>'))
+  assert.ok(html.includes('<p dir="auto"><bdi>[U+200F]</bdi>שלום 1.4.0</p>'))
 })
 
 for (const [format, read] of Object.entries(readable)) {
@@ -347,13 +344,15 @@ test('PDF: a path exactly one line wide stays on one line, with every space', ()
 
 test('PDF: different evidence paths never look the same', () => {
   const long = 'folder name/'.repeat(8)
-  const fill = 'x'.repeat(75) // 75 letters of 5 points exactly fill the 375-point value column
+  const fill = 'x'.repeat(75) // one line of the dark bar over a file
+  const inline = 'x'.repeat(87) // one line of evidence under its finding
   const paths = [
     'Keys.json', '\u212Aeys.json', '[U+212A]eys.json', '[U+005B]U+212A]eys.json', 'a;b', 'a\u037Eb', 'a`b', 'a\u1FEFb', '\u00C5', '\u212B', 'A\u030A',
     'é', 'e\u0301', 'a b', 'a  b', 'a\u00A0b', 'a\tb', 'a    b', 'a\nb', 'a\rb', 'a\r\nb', ' a b', 'a b ', 'a\u00ADb', 'a-b', 'a\u2010b', 'a\u2212b',
     '中文', '中 文', '[U+4E2D U+6587]', 'a\u200Db', 'a\u200Cb', 'ab', 'a\uFE0Fb',
     long, long.replace('name/folder', 'name/ folder'), `${long} `, long.replaceAll(' ', '\n'), long.replaceAll(' ', '\u00A0'),
     `${fill}y`, `${fill} y`, `${fill}  y`, `${fill}\ny`,
+    inline, `${inline}y`, `${inline} y`, `${inline}  y`, `${inline.slice(1)} y`, `${inline.slice(1)}y`, `${inline.slice(1)}  y`,
     EXACT_FIT, EXACT_FIT.replace(' mrsamam', 'mrsamam'), EXACT_FIT.replace(' mrsamam', '  mrsamam'),
   ]
   const drawn = new Map<string, string>()
@@ -362,7 +361,7 @@ test('PDF: different evidence paths never look the same', () => {
     value.evidence[0]!.path = path
     const text = latin1(exportPdf(value))
     // What a reader sees: every string and its position, apart from the digest and the character count.
-    const seen = [...text.matchAll(/Tf (\d+) [\d.]+ Td (\(.*\)) Tj/g)].map((m) => `${m[1]} ${m[2]!.replace(/[0-9a-f]{64}/, '')}`)
+    const seen = [...text.matchAll(/Tf ([\d.]+) [\d.]+ Td (\(.*\)) Tj/g)].map((m) => `${m[1]} ${m[2]!.replace(/[0-9a-f]{64}/, '')}`)
       .filter((line) => !/cannot draw|Page \d/.test(line)).join('\n')
     assert.equal(drawn.get(seen), undefined, `${JSON.stringify(path)} looks like ${JSON.stringify(drawn.get(seen))}`)
     drawn.set(seen, path)

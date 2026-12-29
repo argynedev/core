@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { canonicalBytes, digestHex } from '../src/index.ts'
+import { contractReplay, contractReport } from './support/contract.ts'
 import { SETS, bytesOf, digestIn, pathOf, report } from './support/fixtures.ts'
 
 const cli = fileURLToPath(new URL('../src/cli.ts', import.meta.url))
@@ -107,6 +108,22 @@ test('validate accepts every fixture', () => {
     assert.equal(argyne('validate', pathOf(`${set}/replay.json`), '--kind', 'replay', '--report', pathOf(`${set}/report.json`)).code, 0)
   }
   assert.equal(argyne('validate', pathOf('seed/report.json')).code, 0)
+})
+
+test('a report about one contract is named with its version, and with its own notice', () => {
+  const bytes = canonicalBytes(contractReport())
+  const file = save('contract.json', bytes)
+  assert.match(argyne('validate', file).out, /^VALID: the file is a well-formed minimal v2 report\./)
+  assert.match(argyne('validate', file, '--profile', 'full').out, /^VALID: the file is a well-formed full v2 report\./)
+  assert.match(argyne('validate', REPORT).out, /^VALID: the file is a well-formed minimal v1 report\./)
+  const verified = argyne('verify', file, digestHex(bytes))
+  assert.equal(verified.code, 0, verified.err)
+  assert.match(verified.out, /^  Fixed rule checks of what is published for one contract address\.$/m)
+  assert.doesNotMatch(verified.out, /supplied/)
+  assert.equal(argyne('validate', save('contract-replay.json', canonicalBytes(contractReplay())), '--kind', 'replay', '--report', file).code, 0)
+  const wrong = argyne('validate', save('wrong-contract.json', canonicalBytes({ ...contractReport(), scenarios: [] })))
+  assert.equal(wrong.code, 4)
+  assert.match(wrong.err, /^MALFORMED: the file is not a valid minimal v2 report\./)
 })
 
 test('validate exits 4 and names each problem', () => {

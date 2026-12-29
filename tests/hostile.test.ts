@@ -75,7 +75,7 @@ test('evidence that several findings cite is repeated in full while it is short'
   const value = report('v1/complete')
   const cited = value.findings.flatMap((f) => f.evidence).length
   assert.ok(cited > value.evidence.length)
-  assert.equal(exportHtml(value).split('<dt>Excerpt</dt>').length - 1, cited)
+  assert.equal(exportHtml(value).split('<pre dir="auto">').length - 1, cited)
 })
 
 test('long evidence is printed once, and later findings point to it', () => {

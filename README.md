@@ -41,17 +41,17 @@ $ node src/cli.ts validate fixtures/v1/incomplete/replay.json --kind replay --re
 VALID: the file is a well-formed v1 replay. This checks its format, not whether its contents are true.
 ```
 
-`--kind` is `report` (the default), `mission` or `replay`. Add `--profile full` for reports produced by the squadron.
+`--kind` is `report` (the default), `mission` or `replay`. Add `--profile full` for reports produced by the squadron. A report can have version 1, or version 2 for one contract, and the answer names which.
 
 | Exit code | Meaning |
 | --- | --- |
 | 0 | Passed |
 | 2 | Usage error |
 | 3 | Altered: the bytes do not have the expected digest |
-| 4 | Malformed: the file is not valid v1 data |
+| 4 | Malformed: the file is not valid data |
 | 5 | The file could not be read |
 
-Code 1 is left to Node for an unexpected crash. The digest is checked first, so a damaged file reports 3. Code 4 from `verify` means the digest matched something that is not a valid v1 report.
+Code 1 is left to Node for an unexpected crash. The digest is checked first, so a damaged file reports 3. Code 4 from `verify` means the digest matched something that is not a valid report of version 1 or 2.
 
 A package that depends on core gets the command as `npx argyne`.
 
@@ -143,7 +143,7 @@ Two details matter to anyone writing another implementation:
 - Every value must be plain JSON data.
 - Ids are unique within each list, and each agent has one run.
 - Every evidence reference exists, and every evidence record is used by a finding.
-- If `releases` is present, evidence comes from one of the two.
+- If `releases` is present, evidence comes from one of the two, or in version 2 from the only one.
 - If `agents` is present, findings and assessed checks belong to a listed agent. An OWL that did not run may still explain a check that was not assessed.
 - `coverage` agrees with the assessments and runs. Any `not_assessed` check or `incomplete` run makes it `partial`. If neither exists, it is `complete`.
 - A replay has the report's mission id, runs in time order, credits each item to the agent named in the report, and shows every finding exactly once.
@@ -159,15 +159,21 @@ The fixtures use two conventions of their own. `pointer` is a JSON Pointer into 
 
 ## Exports
 
-HTML, Markdown and PDF are built from the report alone through one shared document model, so they carry the same facts. Each one states whether the result is simulated, shows the coverage and lists every check that was not assessed. An invalid report is refused.
+HTML, Markdown and PDF are built from the report alone, with shared sentences and rules, so they carry the same facts. Each one states whether the result is simulated, shows the coverage and lists every check that was not assessed. An invalid report is refused.
 
-- A report with `"simulation": false` says "Fixed rule checks of the files that were supplied." The verifier says it too. Only the service that runs a mission may set `simulation: false` in the mission, never the person who supplies the files. A mission takes no other value, and without the field its report is marked as simulated.
+- A report of two releases with `"simulation": false` says "Fixed rule checks of the files that were supplied." The verifier says it too. Only the service that runs a mission may set `simulation: false` in the mission, never the person who supplies the files. A mission takes no other value, and without the field its report is marked as simulated.
+- A report of version 2 is about one contract. It says "Fixed rule checks of what is published for one contract address.", names the contract and its SHA-256 in place of two releases, and evidence says "Read from". The cover shows the address and when it was read. No page speaks of a base, a head or a comparison, except to say that nothing was compared with an earlier version.
+- HTML and PDF have the same parts: a cover with the four numbers, the findings with the highest impact and what to do next, then "Check coverage", "Findings", the pages of evidence and "Mission record". `src/export-pages.ts` decides what stands on them.
+- Findings are numbered F01, F02 and so on by impact, highest first. Markdown and JSON keep the order of the report.
+- Short evidence stands under its finding. Longer evidence has its own pages, and the finding lists each file with a link and a page number. The HTML counts its sections and the PDF its sheets, so the same file can have another number in each.
+- The cover shortens long names and texts, marked with "…". The complete text is always inside.
+- The only picture is a JPEG of 65 kB in `src/export-picture.ts`. HTML and PDF carry it inside the file. Neither loads anything, runs a script or links outside itself.
 - Evidence is printed under every finding that cites it. If long evidence is cited so often that the repeats pass one million characters, later findings point to the first copy instead.
 - Input text is escaped in every format, and Markdown text is never turned into a link.
 - Characters that are invisible, look blank or change text direction appear as code points such as `[U+202E]`. Windows line endings are shown as ordinary line breaks.
 - If the report records `mission.scenarios` as not assessed, each scenario reads "Supplied, not compared", with no verdict.
 - The PDF contains no timestamp, so the same report always gives the same bytes.
-- **The PDF font covers Western European text only.** Any other character is printed as its code point, such as `[U+4E2D]`, and a notice on the first page gives the count.
+- **The PDF fonts cover Western European text only.** They are the standard Helvetica and Courier, which each reader supplies. Any other character is printed as its code point, such as `[U+4E2D]`, and a notice gives the count.
 - The PDF is not tagged for screen readers. Use the HTML version where accessibility matters.
 
 ### Which characters are marked
@@ -184,7 +190,7 @@ Markdown readers drop some ordinary spaces. In paths, pointers and release names
 
 Letters that merely look alike, such as Latin and Cyrillic "a", are not marked either. Right-to-left letters set the direction of their own value, as they do in any browser.
 
-The PDF is stricter, because it marks whatever its font cannot draw distinctly. That includes all of the characters above, and accents stored as separate characters: "e" followed by U+0301 is printed as `e[U+0301]`. The text `[U+` in a report is printed as `[U+005B]U+`, so it cannot imitate a mark. In paths, pointers and release names, line breaks are marked too, and so are spaces that would be lost at the end of a line. Two different paths therefore never look the same in the PDF.
+The PDF is stricter, because it marks whatever its font cannot draw distinctly. That includes all of the characters above, and accents stored as separate characters: "e" followed by U+0301 is printed as `e[U+0301]`. The text `[U+` in a report is printed as `[U+005B]U+`, so it cannot imitate a mark. In paths, pointers and release names, line breaks and spaces at either end are marked too, and lines break after a fixed number of characters. Two different paths therefore never look the same in the PDF.
 
 ## Before publishing
 

@@ -1,4 +1,7 @@
-/** The v1 record shapes. They are frozen: a change to any of them needs a new format version. */
+/**
+ * The record shapes. They are frozen: a change to any of them needs a new format version. Version 1 compares two
+ * releases. Version 2 is about one release only, a contract at one address.
+ */
 
 /** OWL-01 to OWL-06, in this order. */
 export const CALLSIGNS = ['SENTINEL', 'CORTEX', 'ORIGIN', 'MIRROR', 'NEXUS', 'DELTA'] as const
@@ -50,6 +53,17 @@ export interface MissionInput {
   simulation?: false
 }
 
+/** Made by the platform only. No request from outside can have this form. */
+export interface ContractMission {
+  version: 2
+  missionId: string
+  service: 'AEGIS'
+  /** The one release. It has the name of the later one of a pair, so that evidence and digests work the same way. */
+  head: ReleaseSnapshot
+  /** As in MissionInput. */
+  simulation?: false
+}
+
 export interface Evidence {
   id: string
   path: string
@@ -89,7 +103,7 @@ export interface ReleaseRef {
   digest: string
 }
 
-export interface Report {
+export interface ReportV1 {
   version: 1
   missionId: string
   service: Service
@@ -102,6 +116,14 @@ export interface Report {
   releases?: { base: ReleaseRef; head: ReleaseRef }
   scenarios?: Scenario[]
 }
+
+/** A report on one release. Everything but the scenarios is required, and there is no base. */
+export interface ReportV2 extends Omit<Required<ReportV1>, 'version' | 'releases' | 'scenarios'> {
+  version: 2
+  releases: { head: ReleaseRef }
+}
+
+export type Report = ReportV1 | ReportV2
 
 export interface ReplayEvent {
   second: number

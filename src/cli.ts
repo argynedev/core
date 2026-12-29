@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import type { ValidationIssue } from './canonical.ts'
-import { RULE_CHECK_NOTICE, visible } from './export-model.ts'
+import { checkNotice, visible } from './export-model.ts'
 import { digestHex } from './sha256.ts'
 import { parseJson, parseReport } from './parse.ts'
 import { validateMission, validateReplay } from './validate.ts'
@@ -17,14 +17,15 @@ const HELP = `Usage:
   argyne validate <replay.json> --kind replay --report <report.json>
 
 verify    Hashes the file's bytes as received and compares them with the digest,
-          then checks that the file is a valid v1 report.
-validate  Checks a file against the v1 format. The default is a minimal report.
+          then checks that the file is a valid report of version 1 or 2.
+validate  Checks a file against its format. The default is a minimal report. A report
+          can have version 1, or version 2 for one contract.
 
 Exit codes:
   0  passed
   2  usage error
   3  altered: the file's bytes do not have the expected digest
-  4  malformed: the file is not valid v1 data
+  4  malformed: the file is not valid data
   5  the file could not be read
 `
 
@@ -59,13 +60,13 @@ function verify(path: string, expectedInput: string): string {
     throw new Stop(EXIT.altered, `ALTERED: the file does not have the expected digest.\n  expected ${expected}\n  actual   ${actual}`)
   }
   const { value: report, issues } = parseReport(bytes)
-  if (!report) throw malformed('MALFORMED: the digest matches, but the file is not a valid v1 report.', issues)
+  if (!report) throw malformed('MALFORMED: the digest matches, but the file is not a valid report of version 1 or 2.', issues)
   return [
     'MATCH: the file has the expected digest.',
     `  sha256   ${actual}`,
     `  mission  ${report.missionId}`,
     `  coverage ${report.coverage}`,
-    `  ${report.simulation ? 'This is a simulated report.' : RULE_CHECK_NOTICE}`,
+    `  ${report.simulation ? 'This is a simulated report.' : checkNotice(report)}`,
     'A match shows that this copy is unaltered. It does not show who issued the report, and it is not a safety result.',
   ].join('\n')
 }
@@ -80,18 +81,23 @@ function validate(path: string, options: { kind: string; profile?: string | unde
 
   const bytes = read(path)
   let issues: ValidationIssue[]
-  if (kind === 'report') issues = parseReport(bytes, { profile }).issues
-  else {
+  let version = '1'
+  if (kind === 'report') {
+    issues = parseReport(bytes, { profile }).issues
+    // Also for a file with mistakes, so that it is not called a bad report of another version.
+    const { value } = parseJson(bytes)
+    if (typeof value === 'object' && value !== null && (value as { version?: unknown }).version === 2) version = '2'
+  } else {
     const parsed = parseJson(bytes)
     issues = parsed.issues
     if (issues.length === 0 && kind === 'mission') issues = validateMission(parsed.value)
     if (issues.length === 0 && kind === 'replay') {
       const report = parseReport(read(reportPath!))
-      if (!report.value) throw malformed('MALFORMED: the report given with --report is not a valid v1 report.', report.issues)
+      if (!report.value) throw malformed('MALFORMED: the report given with --report is not a valid report of version 1 or 2.', report.issues)
       issues = validateReplay(parsed.value, report.value)
     }
   }
-  const name = kind === 'report' ? `${profile} v1 report` : `v1 ${kind}`
+  const name = kind === 'report' ? `${profile} v${version} report` : `v1 ${kind}`
   if (issues.length > 0) throw malformed(`MALFORMED: the file is not a valid ${name}.`, issues)
   return `VALID: the file is a well-formed ${name}. This checks its format, not whether its contents are true.`
 }

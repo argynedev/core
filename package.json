@@ -4,6 +4,7 @@
   "description": "ARGYNE v1 mission, report and replay formats, canonical digest, validators, exports and offline verification. Local and simulated.",
   "private": true,
   "type": "module",
+  "sideEffects": false,
   "engines": {
     "node": ">=24"
   },

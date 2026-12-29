@@ -1,11 +1,12 @@
 /**
- * One neutral document, built only from the report, that every export format renders. Text in the
- * blocks is untrusted and unescaped: each renderer escapes every string it is given, labels included.
+ * What every export format shares: how hidden characters are shown, the fixed sentences and the rule for repeated
+ * evidence. Then the neutral document that Markdown renders. HTML and PDF have pages of their own, see export-pages.ts.
+ * Text in the blocks is untrusted and unescaped: the renderer escapes every string it is given, labels included.
  */
 import { canonicalBytes } from './canonical.ts'
 import { NAME } from './name.ts'
 import { digestHex } from './sha256.ts'
-import { OWL_IDS, type Callsign, type Report } from './types.ts'
+import { OWL_IDS, type Callsign, type Evidence, type Report, type Scenario } from './types.ts'
 import { assertReport } from './validate.ts'
 
 export type Block =
@@ -24,6 +25,15 @@ export const SIMULATED_NOTICE =
 /** For a report that is not marked as simulated: the notice, the PDF's footer and the command line. */
 export const RULE_CHECK_NOTICE =
   'Fixed rule checks of the files that were supplied.'
+
+/** For a report about one contract, where nobody supplied files. */
+export const CONTRACT_NOTICE = 'Fixed rule checks of what is published for one contract address.'
+const SIMULATED_CONTRACT_NOTICE = `SIMULATED RESULT. ${NAME} produced this report locally. It is not a production result.`
+
+/** What was checked, for a report that is not marked as simulated. */
+export const checkNotice = (report: Report): string => (report.version === 2 ? CONTRACT_NOTICE : RULE_CHECK_NOTICE)
+export const noticeOf = (report: Report): string =>
+  !report.simulation ? checkNotice(report) : report.version === 2 ? SIMULATED_CONTRACT_NOTICE : SIMULATED_NOTICE
 
 /** The title of the file, for a browser tab or a PDF reader. */
 export const fileTitle = (report: Report): string => `${report.simulation ? 'Simulated ' : ''}${NAME} report ${report.missionId}`
@@ -45,15 +55,80 @@ export function visible(text: string): string {
   return text.replace(/\r\n/g, '\n').replace(HIDDEN, (char) => `[${codePoint(char)}]`)
 }
 
+/** Sentences that every format uses. */
+export const NO_FINDINGS = 'No findings were recorded. That only covers the checks listed in this report.'
+export const LIMITS_TITLE = 'What this report does not show'
+export const LIMITS =
+  'This report describes only the checks it lists, on the inputs that were supplied.'
+const CONTRACT_LIMITS =
+  'This report describes only the checks it lists, on what is published for one contract. Nothing was compared with an earlier version.'
+export const limitsOf = (report: Report): string => (report.version === 2 ? CONTRACT_LIMITS : LIMITS)
+export const DIGEST_LIMITS =
+  'The digest belongs to the canonical JSON report, not to this file. A matching digest shows that a JSON copy is unaltered. It does not show who issued the report.'
+
+const COMPLETE = 'Complete for the checks listed'
+
+/** What the report says about checks that were not assessed. */
+export function notAssessedText(report: Report, runs = ' See the agent runs below.'): string {
+  const skipped = (report.assessments ?? []).filter((a) => a.status === 'not_assessed').length
+  if (skipped > 0) return `${plural(skipped, 'check')} could not be assessed.`
+  if (!report.assessments) {
+    return report.coverage === 'partial'
+      ? 'Coverage is partial, but this report does not list which checks were not assessed.'
+      : 'This report does not list its individual checks.'
+  }
+  if (report.coverage === 'partial') return 'No single check is marked as not assessed, but coverage is partial.' + runs
+  return 'Every check listed in this report was assessed. Anything not listed was not examined.'
+}
+
+/** For the page that lists every check. */
+export const coverageText = (report: Report): string =>
+  `${report.coverage === 'complete' ? `${COMPLETE}. ` : ''}${notAssessedText(report, report.agents?.length ? ' See the OWL runs in the mission record.' : '')}`
+
+/** A report about one contract has none. */
+export const scenariosOf = (report: Report): Scenario[] => (report.version === 1 ? report.scenarios ?? [] : [])
+
+/** Some services list supplied scenarios without comparing them. The report itself records that. */
+export function scenarioResults(report: Report): string[] {
+  const compared = !report.assessments?.some((a) => a.id === 'mission.scenarios' && a.status === 'not_assessed')
+  return scenariosOf(report).map((s) => !compared ? 'Supplied, not compared' : s.expected === s.observed ? 'As expected' : 'MISMATCH')
+}
+export const outcome = (allowed: boolean) => (allowed ? 'allowed' : 'refused')
+
 const owl = (callsign: Callsign) => `${callsign} (${OWL_IDS[callsign]})`
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
-const NOT_STATED = 'Not stated in the report'
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+export const NOT_STATED = 'Not stated in the report'
 
 /**
  * Evidence is printed under every finding that cites it. After this many repeated characters, longer
  * evidence is only printed the first time, so that an export cannot grow far beyond its report.
  */
 const MAX_REPEATED = 1_000_000
+
+/** Says for each use of an evidence record whether it is printed there. If not, it gives the first finding that has it. */
+export function evidencePrinter<T>(): (item: Evidence, finding: T) => T | undefined {
+  const printedUnder = new Map<string, T>()
+  let repeated = 0
+  return (item, finding) => {
+    const first = printedUnder.get(item.id)
+    if (first === undefined) {
+      printedUnder.set(item.id, finding)
+      return undefined
+    }
+    const size = item.path.length + item.release.length + (item.pointer?.length ?? 0) + (item.excerpt?.length ?? 0)
+    if (size > 200 && repeated + size > MAX_REPEATED) return first
+    repeated += size
+    return undefined
+  }
+}
+
+/** The releases with their digests, or the one contract. */
+export function identifiersOf(report: Report): Row[] {
+  if (report.version === 2) return [['Contract', report.releases.head.release, true], ['Contract SHA-256', report.releases.head.digest]]
+  if (!report.releases) return []
+  const { base, head } = report.releases
+  return [['Base release', base.release, true], ['Base SHA-256', base.digest], ['Head release', head.release, true], ['Head SHA-256', head.digest]]
+}
 
 function blocks(report: Report): Block[] {
   const out: Block[] = []
@@ -66,44 +141,30 @@ function blocks(report: Report): Block[] {
   const skipped = assessments.filter((a) => a.status === 'not_assessed')
   const assessed = assessments.filter((a) => a.status === 'assessed')
   const evidence = new Map(report.evidence.map((e) => [e.id, e]))
-  const printedUnder = new Map<string, string>()
-  let repeated = 0
+  const printedElsewhere = evidencePrinter<string>()
 
   out.push({ kind: 'title', text: `${NAME} ${report.service} report` })
-  out.push({ kind: 'notice', text: report.simulation ? SIMULATED_NOTICE : RULE_CHECK_NOTICE })
+  out.push({ kind: 'notice', text: noticeOf(report) })
   facts(
     ['Mission', report.missionId],
     ['Service', report.service],
-    ['Coverage', report.coverage === 'complete' ? 'Complete for the checks listed' : 'Partial'],
+    ['Coverage', report.coverage === 'complete' ? COMPLETE : 'Partial'],
     ['Findings', String(report.findings.length)],
     ['Not assessed', report.assessments ? String(skipped.length) : NOT_STATED],
-    report.releases && ['Base release', report.releases.base.release, true],
-    report.releases && ['Base SHA-256', report.releases.base.digest],
-    report.releases && ['Head release', report.releases.head.release, true],
-    report.releases && ['Head SHA-256', report.releases.head.digest],
+    ...identifiersOf(report),
     ['Format', `Report version ${report.version}`],
   )
 
   heading(2, 'Not assessed')
-  if (skipped.length > 0) {
-    say(`${plural(skipped.length, 'check')} could not be assessed. A check that was not assessed is neither a pass nor a finding.`)
-    for (const item of skipped) {
-      heading(3, item.check)
-      facts(['Reason', item.reason ?? NOT_STATED], ['Agent', owl(item.agent)], ['Assessment', item.id])
-    }
-  } else if (!report.assessments) {
-    say(report.coverage === 'partial'
-      ? 'Coverage is partial, but this report does not list which checks were not assessed.'
-      : 'This report does not list its individual checks.')
-  } else if (report.coverage === 'partial') {
-    say('No single check is marked as not assessed, but coverage is partial. See the agent runs below.')
-  } else {
-    say('Every check listed in this report was assessed. Anything not listed was not examined.')
+  say(notAssessedText(report))
+  for (const item of skipped) {
+    heading(3, item.check)
+    facts(['Reason', item.reason ?? NOT_STATED], ['Agent', owl(item.agent)], ['Assessment', item.id])
   }
 
   heading(2, 'Findings')
   if (report.findings.length === 0) {
-    say('No findings were recorded. That only covers the checks listed in this report.')
+    say(NO_FINDINGS)
   }
   for (const finding of report.findings) {
     heading(3, finding.title)
@@ -117,20 +178,15 @@ function blocks(report: Report): Block[] {
     )
     for (const id of finding.evidence) {
       const item = evidence.get(id)!
-      const first = printedUnder.get(id)
-      if (first === undefined) printedUnder.set(id, finding.id)
-      else {
-        const size = item.path.length + item.release.length + (item.pointer?.length ?? 0) + (item.excerpt?.length ?? 0)
-        if (size > 200 && repeated + size > MAX_REPEATED) {
-          facts(['Evidence', item.id], ['Details', `Printed in full under finding ${first}`])
-          continue
-        }
-        repeated += size
+      const first = printedElsewhere(item, finding.id)
+      if (first !== undefined) {
+        facts(['Evidence', item.id], ['Details', `Printed in full under finding ${first}`])
+        continue
       }
       facts(
         ['Evidence', item.id],
         ['Path', item.path, true],
-        ['Release', item.release, true],
+        [report.version === 2 ? 'Read from' : 'Release', item.release, true],
         item.pointer === undefined ? undefined : ['Pointer', item.pointer === '' ? 'Whole value' : item.pointer, true],
         item.excerpt === undefined ? undefined : ['Excerpt', item.excerpt === '' ? 'Empty' : item.excerpt],
       )
@@ -154,32 +210,31 @@ function blocks(report: Report): Block[] {
       facts(['Agent', owl(run.callsign)], ['Version', run.version], ['Scope', run.scope], ['Status', run.status])
     }
   }
-  if (report.scenarios && report.scenarios.length > 0) {
+  const scenarios = scenariosOf(report)
+  if (scenarios.length > 0) {
     heading(2, 'Scenarios')
-    // Some services list supplied scenarios without comparing them. The report itself records that.
-    const compared = !skipped.some((a) => a.id === 'mission.scenarios')
-    const outcome = (allowed: boolean) => (allowed ? 'allowed' : 'refused')
-    for (const s of report.scenarios) {
+    const results = scenarioResults(report)
+    scenarios.forEach((s, i) => {
       facts(
         ['Role', s.role],
         ['Action', s.action],
         ['Expected', outcome(s.expected)],
         ['Observed', outcome(s.observed)],
-        ['Result', !compared ? 'Supplied, not compared' : s.expected === s.observed ? 'As expected' : 'MISMATCH'],
+        ['Result', results[i]!],
       )
-    }
+    })
   }
 
-  heading(2, 'What this report does not show')
-  say('This report describes only the checks it lists, on the inputs that were supplied. An absence of findings is not evidence that problems are absent.')
+  heading(2, LIMITS_TITLE)
+  say(limitsOf(report))
   facts(['Report SHA-256', digestHex(canonicalBytes(report))])
-  say('The digest belongs to the canonical JSON report, not to this file. A matching digest shows that a JSON copy is unaltered. It does not show who issued the report.')
+  say(DIGEST_LIMITS)
   return out
 }
 
 /**
  * Builds the document, with `show` applied to every text that can come from the report. Throws
- * ArgyneValidationError if the report is not a valid v1 report.
+ * ArgyneValidationError if the report is not a valid report of version 1 or 2.
  */
 export function buildDocument(report: Report, show: (text: string, exact: boolean) => string = visible): Block[] {
   assertReport(report)

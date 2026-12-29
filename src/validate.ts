@@ -4,7 +4,7 @@
  * Note that an empty array is truthy: test `issues.length === 0`.
  */
 import { IssueList, MAX_MISSION_DEPTH, childPath, firstPart, issueTotal, plainDataIssues, type ValidationIssue } from './canonical.ts'
-import { CALLSIGNS, SERVICES, type MissionInput, type Profile, type Replay, type Report } from './types.ts'
+import { CALLSIGNS, SERVICES, type ContractMission, type MissionInput, type Profile, type Replay, type Report } from './types.ts'
 
 export const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/
 export const DIGEST_PATTERN = /^[0-9a-f]{64}$/
@@ -36,7 +36,7 @@ function show(value: unknown): string {
 }
 
 /** Shape checks over data already known to be plain JSON. */
-function checker() {
+function checker(version: 1 | 2 = 1) {
   const issues = new IssueList()
   const add = (path: string, code: string, message: string): false => {
     issues.add(path, code, message)
@@ -62,7 +62,7 @@ function checker() {
       else if (!optional.includes(key)) add(childPath(p, key), 'required', 'is required')
     }
     for (const key of Object.keys(v)) {
-      if (!Object.hasOwn(fields, key)) add(childPath(p, key), 'unknown_key', 'is not part of the v1 format')
+      if (!Object.hasOwn(fields, key)) add(childPath(p, key), 'unknown_key', `is not part of the v${version} format`)
     }
     return issues.total === before
   }
@@ -77,6 +77,8 @@ function checker() {
 }
 
 type Checker = ReturnType<typeof checker>
+
+const isObject = (value: unknown): value is Json => value !== null && typeof value === 'object' && !Array.isArray(value)
 
 const agentCheck = (c: Checker) => c.oneOf(CALLSIGNS, 'a known agent')
 const scenarioCheck = (c: Checker) => c.object({ role: c.text, action: c.text, expected: c.flag, observed: c.flag })
@@ -129,13 +131,15 @@ export function validateReport(input: unknown, options: { profile?: Profile } = 
   const issues = plainDataIssues(input)
   if (issues.length > 0) return issues
 
-  const c = checker()
-  const full = profile === 'full'
+  // Version 2 is about one release. It has one profile, in which everything but the scenarios is required.
+  const single = isObject(input) && input['version'] === 2
+  const c = checker(single ? 2 : 1)
+  const full = single || profile === 'full'
   const agent = agentCheck(c)
   const optional = (...keys: string[]) => (full ? [] : keys)
   const release = c.object({ release: c.text, digest: c.digest })
   c.object({
-    version: c.oneOf([1], 'the supported version'),
+    version: c.oneOf([1, 2], 'a supported version'),
     missionId: c.id,
     service: c.oneOf(SERVICES, 'a known service'),
     simulation: c.flag,
@@ -164,12 +168,12 @@ export function validateReport(input: unknown, options: { profile?: Profile } = 
       { id: c.id, agent, check: c.text, status: c.oneOf(['assessed', 'not_assessed'], 'an assessment status'), reason: c.text },
       optional('reason'),
     ), full ? 1 : 0),
-    releases: c.object({ base: release, head: release }),
-    scenarios: c.list(scenarioCheck(c)),
+    releases: c.object(single ? { head: release } : { base: release, head: release }),
+    ...(single ? {} : { scenarios: c.list(scenarioCheck(c)) }),
   }, ['scenarios', ...optional('agents', 'assessments', 'releases')])(input, '$')
 
-  if (input === null || typeof input !== 'object' || Array.isArray(input)) return c.finish()
-  const report = input as Json
+  if (!isObject(input)) return c.finish()
+  const report = input
   const evidence = records(report, 'evidence')
   const findings = records(report, 'findings')
   const assessments = records(report, 'assessments')
@@ -196,9 +200,13 @@ export function validateReport(input: unknown, options: { profile?: Profile } = 
     }
   }
 
-  // Evidence must come from one of the two compared releases.
+  // Evidence must come from one of the two compared releases, or from the only one.
   const releases = report['releases'] as { base?: { release?: unknown }; head?: { release?: unknown } } | null | undefined
-  const names = [releases?.base?.release, releases?.head?.release]
+  const names = single ? [releases?.head?.release] : [releases?.base?.release, releases?.head?.release]
+  // The version may be what is wrong here, not the base.
+  if (single && isObject(releases) && Object.hasOwn(releases, 'base')) {
+    c.add('$.version', 'value', 'is 2, which is for one release, but $.releases has a base')
+  }
   if (names.every((name) => typeof name === 'string')) {
     for (const { value, path } of evidence) {
       if (typeof value['release'] === 'string' && !names.includes(value['release'])) {
@@ -299,10 +307,8 @@ export function validateReplay(input: unknown, reportInput: unknown): Validation
   return c.finish()
 }
 
-export function validateMission(input: unknown): ValidationIssue[] {
-  const issues = plainDataIssues(input, MAX_MISSION_DEPTH)
-  if (issues.length > 0) return issues
-  const c = checker()
+/** One release as it is supplied to a mission. */
+function snapshotCheck(c: Checker): Check {
   const files: Check = (v, p) => {
     if (v === null || typeof v !== 'object' || Array.isArray(v)) return c.add(p, 'type', `must be an object, got ${show(v)}`)
     const blank = Object.keys(v).filter((key) => !/\S/.test(key))
@@ -311,10 +317,20 @@ export function validateMission(input: unknown): ValidationIssue[] {
   }
   const releaseName: Check = (v, p) => c.text(v, p) && ((v as string).length <= MAX_RELEASE_NAME
     || c.add(p, 'length', `must not be longer than ${MAX_RELEASE_NAME.toLocaleString('en-US')} characters`))
-  const snapshot = c.object(
+  return c.object(
     { release: releaseName, source: c.text, artifact: c.text, deployment: c.text, provenance: c.text, files },
     ['artifact', 'deployment', 'provenance'],
   )
+}
+
+const simulationCheck = (c: Checker): Check => (v, p) => v === false || c.add(p, 'value', `must be false or left out, got ${show(v)}`)
+
+/** For two releases. A mission for one contract is refused here, so no request from outside can have that form. */
+export function validateMission(input: unknown): ValidationIssue[] {
+  const issues = plainDataIssues(input, MAX_MISSION_DEPTH)
+  if (issues.length > 0) return issues
+  const c = checker()
+  const snapshot = snapshotCheck(c)
   c.object(
     {
       missionId: c.id,
@@ -322,9 +338,27 @@ export function validateMission(input: unknown): ValidationIssue[] {
       base: snapshot,
       head: snapshot,
       scenarios: c.list(scenarioCheck(c)),
-      simulation: (v, p) => v === false || c.add(p, 'value', `must be false or left out, got ${show(v)}`),
+      simulation: simulationCheck(c),
     },
     ['scenarios', 'simulation'],
+  )(input, '$')
+  return c.finish()
+}
+
+/** For one contract. Only the platform makes such a mission. */
+export function validateContractMission(input: unknown): ValidationIssue[] {
+  const issues = plainDataIssues(input, MAX_MISSION_DEPTH)
+  if (issues.length > 0) return issues
+  const c = checker(2)
+  c.object(
+    {
+      version: c.oneOf([2], 'the version for one contract'),
+      missionId: c.id,
+      service: c.oneOf(['AEGIS'], 'the service for one contract'),
+      head: snapshotCheck(c),
+      simulation: simulationCheck(c),
+    },
+    ['simulation'],
   )(input, '$')
   return c.finish()
 }
@@ -342,4 +376,9 @@ export function assertReplay(input: unknown, report: unknown): asserts input is 
 export function assertMission(input: unknown): asserts input is MissionInput {
   const issues = validateMission(input)
   if (issues.length > 0) throw new ArgyneValidationError('mission input', issues)
+}
+
+export function assertContractMission(input: unknown): asserts input is ContractMission {
+  const issues = validateContractMission(input)
+  if (issues.length > 0) throw new ArgyneValidationError('contract mission', issues)
 }

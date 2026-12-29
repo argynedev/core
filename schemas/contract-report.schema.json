@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contract-report.schema.json",
+  "title": "ARGYNE v2 report, for one contract",
+  "description": "A report on one release, with one profile: every field is required, and there are no scenarios. Structure only. The validators in @argyne/core also check rules that JSON Schema cannot express, such as unique ids and references. See README.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "missionId",
+    "service",
+    "simulation",
+    "coverage",
+    "evidence",
+    "findings",
+    "agents",
+    "assessments",
+    "releases"
+  ],
+  "properties": {
+    "version": {
+      "const": 2
+    },
+    "missionId": {
+      "$ref": "report.schema.json#/$defs/id"
+    },
+    "service": {
+      "$ref": "report.schema.json#/$defs/service"
+    },
+    "simulation": {
+      "type": "boolean"
+    },
+    "coverage": {
+      "enum": [
+        "complete",
+        "partial"
+      ]
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "$ref": "report.schema.json#/$defs/evidence",
+        "required": [
+          "pointer",
+          "excerpt"
+        ]
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "$ref": "report.schema.json#/$defs/finding",
+        "required": [
+          "detail",
+          "impact",
+          "confidence",
+          "recommendation"
+        ]
+      }
+    },
+    "agents": {
+      "type": "array",
+      "items": {
+        "$ref": "report.schema.json#/$defs/agentRun"
+      },
+      "minItems": 1
+    },
+    "assessments": {
+      "type": "array",
+      "items": {
+        "$ref": "report.schema.json#/$defs/assessment",
+        "required": [
+          "reason"
+        ]
+      },
+      "minItems": 1
+    },
+    "releases": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "head"
+      ],
+      "properties": {
+        "head": {
+          "$ref": "report.schema.json#/$defs/releaseRef"
+        }
+      }
+    }
+  }
+}

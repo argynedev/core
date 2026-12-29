@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contract-mission.schema.json",
+  "title": "ARGYNE v2 mission input, for one contract",
+  "description": "Made by the platform only, never accepted from outside. Structure only. The validators in @argyne/core also check rules that JSON Schema cannot express, such as the nesting limit. See README.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "missionId",
+    "service",
+    "head"
+  ],
+  "properties": {
+    "version": {
+      "const": 2
+    },
+    "missionId": {
+      "$ref": "mission.schema.json#/$defs/id"
+    },
+    "service": {
+      "const": "AEGIS"
+    },
+    "head": {
+      "$ref": "mission.schema.json#/$defs/snapshot"
+    },
+    "simulation": {
+      "description": "Only false, and only from the service that runs the mission. Without it, the report is marked as simulated.",
+      "const": false
+    }
+  }
+}
