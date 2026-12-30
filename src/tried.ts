@@ -60,17 +60,17 @@ const ENDS = ['all', 'calls', 'gas', 'clock']
 /** Letters of a name, our own words and numbers. Nothing in it can end a line, a tag or a quotation. */
 const WORDS = /^[A-Za-z0-9_$?\u2026.,()[\] -]+$/
 const HEX = /^(?:[0-9a-f]{2})*$/
-/** The engine gives at most 20 numbers, in `sell`. A new one must not turn a finished trial into a fault of ours. */
+/** The engine gives at most 24 numbers, in `sell`. A new one must not turn a finished trial into a fault of ours. */
 const MOST_NUMBERS = 30
 /** Three calls that give up a say, two waits, two calls, one later look and what a new buyer does: 10 at most. */
 const MOST_STEPS = 12
 /** Shares of a sale. In one that is as expected none of them is lower than this. */
-const SHARES_OF_SALE = ['arrives', 'all', 'again', 'approved', 'others', 'second', 'parts', 'busy', 'later']
+const SHARES_OF_SALE = ['arrives', 'all', 'again', 'approved', 'others', 'second', 'parts', 'busy', 'later', 'small', 'deep', 'shallow']
 /** These are the same in one that is as expected, but they can all be 0: then a buyer had to wait longer, which `waited` in `open` says. */
 const MOMENTS = ['nextBlock', 'tenSeconds', 'day']
 const ENOUGH = 90
 /** Functions of which nobody knows what they can do. Beside one of these, "none" would say too much. */
-const UNKNOWN = ['unlistedUnknown', 'unknown', 'opaque', 'leftOut', 'valueUnknown', 'madeUnknown', 'forwarder']
+const UNKNOWN = ['unlistedUnknown', 'unknown', 'opaque', 'leftOut', 'valueUnknown', 'madeUnknown', 'forwarder', 'borrows']
 
 type Fields = Record<string, unknown>
 

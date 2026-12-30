@@ -102,7 +102,7 @@ test('a result that contradicts itself is refused, and an honest one that looks 
   assert.ok(!fits((t) => { t.sameCode = null }))
   assert.ok(fits((t) => { t.sameCode = null; found(t, 'copy').state = 'not_tried' }))
   for (const [id, name, value] of [
-    ['send', 'arrives', 99], ['buy', 'arrives', 0], ['sell', 'arrives', 0], ['sell', 'day', 99], ['sell', 'again', 0], ['sell', 'others', 89], ['sell', 'later', 0], ['sell', 'limited', 1], ['sell', 'unsure', 1],
+    ['send', 'arrives', 99], ['buy', 'arrives', 0], ['sell', 'arrives', 0], ['sell', 'day', 99], ['sell', 'again', 0], ['sell', 'others', 89], ['sell', 'later', 0], ['sell', 'small', 5], ['sell', 'deep', 0], ['sell', 'shallow', 89], ['sell', 'limited', 1], ['sell', 'unsure', 1],
     ['sell', 'elsewhere', 0], ['open', 'buyOnly', 1], ['open', 'onlyNamed', 1], ['open', 'closed', 1], ['sell', 'outside', 1], ['open', 'outside', 4], ['fee', 'outside', 2], ['buy', 'outside', 4], ['buy', 'guess', 1], ['send', 'guess', 1], ['test-look', 'chain', 0], ['given-up', 'still', 1], ['given-up', 'exists', 0],
   ] as const) {
     assert.ok(!fits((t) => { found(t, id).numbers[name] = value }), `${id} ${name} ${value}`)
@@ -111,7 +111,7 @@ test('a result that contradicts itself is refused, and an honest one that looks 
     assert.ok(fits((t) => { delete found(t, id).numbers[name] }), `${id} without ${name}`)
   }
   // What nobody knows is not told as nothing.
-  for (const [id, name] of [['stop', 'asksOthers'], ['stop', 'unlistedUnknown'], ['stop', 'leftOut'], ['fee', 'opaque'], ['take', 'unlistedUnknown'], ['create', 'unknown'], ['stop', 'valueUnknown'], ['fee', 'madeUnknown'], ['take', 'forwarder']] as const) {
+  for (const [id, name] of [['stop', 'asksOthers'], ['stop', 'unlistedUnknown'], ['stop', 'leftOut'], ['fee', 'opaque'], ['take', 'unlistedUnknown'], ['create', 'unknown'], ['stop', 'valueUnknown'], ['fee', 'madeUnknown'], ['take', 'forwarder'], ['fee', 'borrows'], ['take', 'borrows'], ['create', 'borrows']] as const) {
     assert.deepEqual((['expected', 'not_tried'] as const).map((state) => fits((t) => { const one = found(t, id); one.numbers = { ...one.numbers, [name]: 1 }; one.state = state })), [false, true], `${id} ${name}`)
   }
   assert.ok(!fits((t) => { found(t, 'stop').state = 'expected' }, 'stop-after-two-calls'))
