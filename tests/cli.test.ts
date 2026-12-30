@@ -118,7 +118,7 @@ test('a report about one contract is named with its version, and with its own no
   assert.match(argyne('validate', REPORT).out, /^VALID: the file is a well-formed minimal v1 report\./)
   const verified = argyne('verify', file, digestHex(bytes))
   assert.equal(verified.code, 0, verified.err)
-  assert.match(verified.out, /^  Fixed rule checks of what is published for one contract address\.$/m)
+  assert.match(verified.out, /^  Checks of what is published for one contract address\.$/m)
   assert.doesNotMatch(verified.out, /supplied/)
   assert.equal(argyne('validate', save('contract-replay.json', canonicalBytes(contractReplay())), '--kind', 'replay', '--report', file).code, 0)
   const wrong = argyne('validate', save('wrong-contract.json', canonicalBytes({ ...contractReport(), scenarios: [] })))

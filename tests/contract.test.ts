@@ -56,8 +56,9 @@ test('validateMission refuses every contract mission, whatever else it holds', (
 
 test('a mission for a pair is no contract mission', () => {
   for (const set of SETS) assert.notEqual(validateContractMission(mission(set)).length, 0)
-  for (const service of SERVICES.filter((name) => name !== 'AEGIS')) {
-    assert.deepEqual(validateContractMission({ ...contractMission(), service }).map((i) => i.path), ['$.service'])
+  for (const service of SERVICES) {
+    const issues = validateContractMission({ ...contractMission(), service }).map((i) => i.path)
+    assert.deepEqual(issues, service === 'AEGIS' || service === 'PROVING GROUND' ? [] : ['$.service'], service)
   }
 })
 

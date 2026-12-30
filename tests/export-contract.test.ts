@@ -7,7 +7,7 @@ import { contractReport } from './support/contract.ts'
 import { report } from './support/fixtures.ts'
 import { pdfPages, pdfText } from './support/pdf.ts'
 
-const NOTICE = 'Fixed rule checks of what is published for one contract address.'
+const NOTICE = 'Checks of what is published for one contract address.'
 const LIMITS = 'on what is published for one contract. Nothing was compared with an earlier version.'
 const ADDRESS = '0xA11cE00000000000000000000000000000000001'
 const squash = (text: string) => text.replace(/\s+/g, '')
@@ -95,6 +95,16 @@ test('evidence says what it was read from, also where a page cites whole files',
   assert.ok(pdfPages(exportPdf(large())).at(-2)!.includes('whole value'))
   // In Markdown the name of the reading stands in full.
   assert.ok(read.markdown(contractReport()).includes(`- **Read from:** ${ADDRESS} read at 2026-12-29T07:05:12Z`))
+})
+
+test('the scope of a contract is only called scope, and a pair keeps its label', () => {
+  const cover = (r: Report) => [exportHtml(r).split('</section>')[0]!, pdfPages(exportPdf(r))[0]!.join('\n')].join('\n')
+  for (const make of Object.values(KINDS)) {
+    assert.match(cover(make()), /<p class="label">Scope<\/p>/i)
+    assert.match(cover(make()), /^SCOPE$/m)
+    assert.doesNotMatch(cover(make()), /fixed rule/i)
+  }
+  assert.equal(cover({ ...report('v1/incomplete'), simulation: false }).match(/scope \/ fixed rules/gi)?.length, 2)
 })
 
 test('a pair keeps its words', () => {

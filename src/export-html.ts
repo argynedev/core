@@ -1,8 +1,9 @@
-import { DIGEST_LIMITS, fileTitle, LIMITS_TITLE, NO_FINDINGS } from './export-model.ts'
-import { buildPages, LONG_ACTION, openText, owlName, pageNumber, pageOnly, type Chunk, type FindingPart } from './export-pages.ts'
+import { DIGEST_LIMITS, fileTitle, LIMITS_TITLE } from './export-model.ts'
+import { buildPages, LONG_ACTION, owlName, pageNumber, pageOnly, type Chunk, type FindingPart } from './export-pages.ts'
 import { wrap, type FontName } from './export-pdf-text.ts'
 import { PICTURE } from './export-picture.ts'
 import { NAME } from './name.ts'
+import type { TriedBadge } from './trial-part.ts'
 import type { Report } from './types.ts'
 
 const ENTITIES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
@@ -68,6 +69,7 @@ pre { font: 12.4px/1.21 var(--mono); margin-top: 5px; }
 .to span { overflow-wrap: anywhere; white-space: pre-wrap; }
 .to b { white-space: nowrap; }
 .to:hover { background: #ccf5e7; }
+.go { background: currentColor; clip-path: polygon(0 42%, 70% 42%, 48% 14%, 62% 4%, 100% 50%, 62% 96%, 48% 86%, 70% 58%, 0 58%); display: inline-block; height: .7em; margin-left: .55em; width: .85em; }
 dl { margin: 6px 0 14px; }
 .check dl + h3 { color: inherit; }
 dt { font-size: 15px; font-weight: 700; margin-top: 7px; }
@@ -154,8 +156,19 @@ dt { font-size: 15px; font-weight: 700; margin-top: 7px; }
 }
 `
 
+/** Only in a report about a copy that was tried: its scenarios are not green, whatever was found. */
+const TRIAL_STYLE = `
+.trial .check h3, .trial .check h4, .trial .group { color: inherit; }
+.badge { border: 1px solid #8299a5; font: 700 12px/1.4 var(--mono); padding: 2px 8px; white-space: nowrap; }
+.badge.found { border-color: #85500b; color: #85500b; }
+.badge.open { border-style: dashed; }
+`
+const BADGE: Record<TriedBadge, string> = { Found: ' found', 'Nothing found': '', 'Not tried': ' open' }
+
 const label = (text: string) => `<p class="label">${text}</p>`
-const pageLink = (to: string, content: string, page: number) => `<a class="to" href="#${to}"><span><bdi>${content}</bdi></span><b>${pageOnly(page)} \u2192</b></a>`
+/** An arrow, drawn. */
+const GO = '<i class="go"></i>'
+const pageLink = (to: string, content: string, page: number) => `<a class="to" href="#${to}"><span><bdi>${content}</bdi></span><b>${pageOnly(page)}${GO}</b></a>`
 const text = (content: string) => `<p dir="auto">${value(content)}</p>`
 /** About how many lines a text takes on the printed cover. Arial has the widths of Helvetica. */
 const linesOf = (content: string, font: FontName, size: number, width: number) =>
@@ -190,11 +203,11 @@ export function exportHtml(report: Report): string {
   const section = (content: string) => {
     page++
     return `<section id="p${page}"${page === 1 ? ' class="cover"' : ''}>
-<header><div><span class="name">${escape(NAME)}</span><span class="kind">${escape(pages.service)} &nbsp; / &nbsp; Mission report &nbsp; +</span></div></header>
+<header><div><span class="name">${escape(NAME)}</span><span class="kind">${escape(pages.service)} &nbsp; / &nbsp; Mission report</span></div></header>
 <div class="body"><div>
 ${content}
 </div></div>
-<footer${pages.missionId.length > 40 ? ' class="long"' : ''}><div><span>${pages.missionId}</span><span>${pages.isSimulated ? 'Simulated result / ' : ''}${pages.coverage} coverage / ${pageNumber(page, last)}</span></div></footer>
+<footer${pages.missionId.length > 40 ? ' class="long"' : ''}><div><span>${pages.missionId}</span><span>${pages.isSimulated ? 'Simulated result / ' : ''}${pages.foot} / ${pageNumber(page, last)}</span></div></footer>
 </section>`
   }
 
@@ -206,7 +219,7 @@ ${content}
   (pages.isSimulated ? 130 : 66) + (pages.open > 0 ? 47 : 0)) <= 445) ?? covers.at(-1)!
   const steps = [
     ...first.filter(({ finding }) => finding.recommendation !== undefined).map(({ finding, recommendation }) => ({ name: `Action for ${finding.label}`, content: text(recommendation || LONG_ACTION) })),
-    ...(pages.open > 0 ? [{ name: 'Complete the missing checks', content: `<p>${openText(pages.open)}</p>` }] : []),
+    ...(pages.open > 0 ? [{ name: pages.words.missing, content: `<p>${pages.openText}</p>` }] : []),
   ]
   const [name, ...otherNames] = pages.names
   const others = pages.findings.length - first.length
@@ -218,20 +231,20 @@ ${content}
       `<div>${label(number.label)}<p class="${number.isAmber ? 'amber' : ''}${number.value.length > 9 ? ' words' : ''}">${number.value}</p></div>`).join('')}</div>`,
     pages.isSimulated ? `<p class="notice" role="note">${escape(pages.notice)}</p>` : '',
     label(`Findings${pages.findingsLabel === '' ? '' : ` / ${pages.findingsLabel}`}`),
-    first.length === 0 ? `<p>${NO_FINDINGS}</p>` : '',
+    first.length === 0 ? `<p>${pages.noFindings}</p>` : '',
     ...first.map(({ finding, title, detail }) =>
-      `<a class="top" href="#f${finding.number}"><span class="row"><strong dir="auto">${value(title)}</strong><b>${pageOnly(3)} \u2192</b></span></a>${detail === '' ? '' : text(detail)}`),
+      `<a class="top" href="#f${finding.number}"><span class="row"><strong dir="auto">${value(title)}</strong><b>${pageOnly(3)}${GO}</b></span></a>${detail === '' ? '' : text(detail)}`),
     others > 0 ? `<p>${others} more under Findings.</p>` : '',
     steps.length === 0 ? '' : `<div class="block">${label('What to do next')}${steps.map((step, i) => `${label(`${pageOnly(i + 1)} / ${step.name}`)}${step.content}`).join('')}</div>`,
-    `<div class="block">${label(pages.isSimulated ? 'Scope' : 'Scope / Fixed rules')}<p>${pages.scope}</p></div>`,
+    `<div class="block">${label(pages.scopeLabel)}<p>${pages.scope}</p></div>`,
   ].filter(Boolean).join('\n'))
 
   const coverage = () => section([
-    numbered('Assessment log'), '<h2>Check coverage</h2>', `<p>${pages.coverageText}</p>`,
-    ...pages.groups.flatMap(({ agent, status, checks }) => [
-      `<h3 class="group">${owlName(agent).replace(' \u00b7 ', ' / ')} \u00b7 <span${status === 'Assessed' ? '' : ' class="tag"'}>${status}</span></h3>`,
-      ...checks.map(({ check, id, reason }) =>
-        `<div class="check"><div class="row"><h4 dir="auto">${value(check)}</h4><code>${id}</code></div>${reason === undefined ? '' : text(reason)}</div>`),
+    numbered('Assessment log'), '<h2>' + pages.words.title + '</h2>', `<p>${pages.coverageText}</p>`,
+    ...pages.groups.flatMap(({ agent, status, isOpen, checks }) => [
+      `<h3 class="group">${owlName(agent).replace(' \u00b7 ', ' / ')} \u00b7 <span${isOpen ? ' class="tag"' : ''}>${status}</span></h3>`,
+      ...checks.map(({ check, id, reason, badge }) =>
+        `<div class="check"><div class="row"><h4 dir="auto">${value(check)}</h4>${badge ? `<span class="badge${BADGE[badge]}">${badge}</span>` : `<code>${id}</code>`}</div>${reason === undefined ? '' : text(reason)}</div>`),
     ]),
   ].join('\n'))
 
@@ -248,7 +261,7 @@ ${content}
     '</article>',
   ].filter(Boolean).join('\n')
   const findings = () => section([
-    numbered('Review priorities'), '<h2>Findings</h2>', ...(pages.findings.length === 0 ? [`<p>${NO_FINDINGS}</p>`] : pages.findings.map(findingHtml)),
+    numbered('Review priorities'), '<h2>Findings</h2>', ...(pages.findings.length === 0 ? [`<p>${pages.noFindings}</p>`] : pages.findings.map(findingHtml)),
   ].join('\n'))
 
   const scenarios = () => section([
@@ -286,9 +299,9 @@ ${content}
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(fileTitle(report))}</title>
-<style>${STYLE}</style>
+<style>${STYLE}${pages.isTrial ? TRIAL_STYLE : ''}</style>
 </head>
-<body>
+<body${pages.isTrial ? ' class="trial"' : ''}>
 <nav aria-label="Parts of the report">${nav.map(([title, to]) => `<a href="#p${to}">${title}</a>`).join('')}</nav>
 <main>
 ${body}

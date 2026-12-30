@@ -2,8 +2,8 @@
  * A small PDF 1.4 writer: no dependencies, no timestamps, plain ASCII, so equal reports give equal bytes. The pages come
  * from export-pages.ts. Every character that the fonts cannot draw is printed as its code point, and the cover says so.
  */
-import { DIGEST_LIMITS, fileTitle, LIMITS_TITLE, NO_FINDINGS } from './export-model.ts'
-import { buildPages, LONG_ACTION, openText, owlName, pageNumber, pageOnly, type CheckGroup, type Chunk, type FindingPart, type Item, type Pages } from './export-pages.ts'
+import { DIGEST_LIMITS, fileTitle, LIMITS_TITLE } from './export-model.ts'
+import { buildPages, LONG_ACTION, owlName, pageNumber, pageOnly, type CheckGroup, type Chunk, type FindingPart, type Item, type Pages } from './export-pages.ts'
 import { columns, encode, literal, widthOf, wrap, type FontName } from './export-pdf-text.ts'
 import { PICTURE } from './export-picture.ts'
 import { NAME } from './name.ts'
@@ -329,7 +329,7 @@ function layout(pages: Pages, replaced: number) {
     line(`FINDINGS${pages.findingsLabel === '' ? '' : ` / ${pages.findingsLabel.toUpperCase()}`}`, COVER_LABEL)
     y += 2
     const shown = pages.first.slice(0, count)
-    if (shown.length === 0) paragraph(NO_FINDINGS, COVER_TEXT)
+    if (shown.length === 0) paragraph(pages.noFindings, COVER_TEXT)
     for (const { finding, title: heading, detail } of shown) {
       const top = y
       for (const part of clamp(heading, COVER_HEAD, WIDTH - 46, 2)) line(part, COVER_HEAD)
@@ -345,7 +345,7 @@ function layout(pages: Pages, replaced: number) {
       ...shown.filter(({ finding }) => finding.recommendation !== undefined).map(({ finding, recommendation }) =>
         ({ label: `ACTION FOR ${finding.label}`, lines: whole(recommendation, stepLines), to: `f${finding.number}` })),
       ...(pages.open > 0 ? [{
-        label: 'COMPLETE THE MISSING CHECKS', to: 'coverage', lines: [openText(pages.open)],
+        label: pages.words.missing.toUpperCase(), to: 'coverage', lines: linesOf(pages.openText, COVER_TEXT),
       }] : []),
     ]
     if (steps.length > 0) {
@@ -365,7 +365,7 @@ function layout(pages: Pages, replaced: number) {
     y += 9
     rule(NIGHT_HAIR)
     y += 11
-    line(pages.isSimulated ? 'SCOPE' : 'SCOPE / FIXED RULES', COVER_LABEL)
+    line(pages.scopeLabel.toUpperCase(), COVER_LABEL)
     paragraph(pages.scope, COVER_TEXT)
   }
   // The fullest cover that ends above the footer. Everything on it stands in full on the pages after it.
@@ -380,7 +380,7 @@ function layout(pages: Pages, replaced: number) {
   const numbered = (label: string) => `${pageOnly(++section)} / ${label}`
   const log = numbered('ASSESSMENT LOG')
   fitted((gap, isWhole) => {
-    title(log, 'Check coverage', 'coverage')
+    title(log, pages.words.title, 'coverage')
     paragraph(pages.coverageText, TEXT)
     y += 8 * gap
     for (const group of pages.groups) together(() => drawGroup(group, gap), () => isWhole)
@@ -389,23 +389,26 @@ function layout(pages: Pages, replaced: number) {
     continues = ''
     need(60 + 30 * gap)
     y += 8 * gap
-    sheet.draw.push(triangle(PAGE.left + 2, y + 15.5, 10, GREEN))
+    // Nothing about a copy that was tried is green, whatever was found.
+    const color = pages.isTrial ? INK : GREEN
+    sheet.draw.push(triangle(PAGE.left + 2, y + 15.5, 10, color))
     const heading = `${owlName(group.agent).replace(' \xb7 ', ' / ')} \xb7 `
-    const style: Style = { font: 'F2', size: 15.5, leading: 20, fill: GREEN }
+    const style: Style = { font: 'F2', size: 15.5, leading: 20, fill: color }
     line(heading, style, PAGE.left + 19)
-    put(group.status, PAGE.left + 19 + widthOf(heading, 'F2') * 0.0155, { ...style, fill: group.status === 'Assessed' ? GREEN : BROWN }, y - style.leading + 15.4)
+    put(group.status, PAGE.left + 19 + widthOf(heading, 'F2') * 0.0155, { ...style, fill: group.isOpen ? BROWN : color }, y - style.leading + 15.4)
     y += 7 * gap
     continues = `${heading}${group.status}`.toUpperCase()
-    for (const { check, id, reason } of group.checks) {
+    for (const { check, id, reason, badge } of group.checks) {
       need(34 + 14 * gap)
       rule()
       y += 9 * gap
-      const name: Style = { ...TEXT, font: 'F2', fill: GREEN }
+      const name: Style = { ...TEXT, font: 'F2', fill: color }
       const lines = linesOf(check, name)
-      const width = id.length * MONO.size * 0.6
+      const width = (badge ?? id).length * MONO.size * 0.6
       const isBeside = lines.length === 1 && widthOf(lines[0]!, 'F2') * 0.012 + width + 14 <= WIDTH
       for (const part of lines) line(part, name)
-      if (isBeside) put(id, PAGE.right - width, MONO, y - name.leading + 11.6)
+      if (badge) put(badge, PAGE.right - width, { ...MONO, font: 'F4', fill: badge === 'Found' ? BROWN : INK }, y - name.leading + 11.6)
+      else if (isBeside) put(id, PAGE.right - width, MONO, y - name.leading + 11.6)
       else exact(id, MONO)
       if (reason !== undefined) paragraph(reason, { ...TEXT, size: gap < 1 ? 11 : 11.8, leading: gap < 1 ? 14.4 : 16 })
       y += 9 * gap
@@ -415,7 +418,7 @@ function layout(pages: Pages, replaced: number) {
   // ---- findings
 
   title(numbered('REVIEW PRIORITIES'), 'Findings', 'findings')
-  if (pages.findings.length === 0) paragraph(NO_FINDINGS, TEXT)
+  if (pages.findings.length === 0) paragraph(pages.noFindings, TEXT)
   // One that begins in the lower half and goes on overleaf begins overleaf instead, if it fits there.
   for (const finding of pages.findings) together(() => drawFinding(finding), (from) => from > PAGE.height / 2)
   function drawFinding(finding: FindingPart) {
@@ -558,7 +561,7 @@ function layout(pages: Pages, replaced: number) {
 function furniture(pages: Pages, number: number, of: number): Drawn[] {
   const isCover = number === 1
   const fill = isCover ? WHITE : INK
-  const text = [...(pages.isSimulated ? ['SIMULATED RESULT'] : []), `${pages.coverage.toUpperCase()} COVERAGE`, encode(pageNumber(number, of), false).text].join(' / ')
+  const text = [...(pages.isSimulated ? ['SIMULATED RESULT'] : []), pages.foot.toUpperCase(), encode(pageNumber(number, of), false).text].join(' / ')
   const size = 9
   const step = size * 0.6
   const id = columns(pages.missionId, Math.floor(WIDTH / step))
@@ -574,7 +577,7 @@ function furniture(pages: Pages, number: number, of: number): Drawn[] {
 function headline(service: string): string {
   const name = encode(NAME, false).text
   const size = Math.min(15.5, 200_000 / widthOf(name, 'F2'))
-  const right = `${service}   /   MISSION REPORT   +`
+  const right = `${service}   /   MISSION REPORT`
   const wing = [[0, 0], [23, 0], [49, 25], [40, 34], [], [100, 0], [77, 0], [51, 25], [60, 34], []]
   let isStart = true
   const path = wing.map(([x, y]) => {
@@ -636,7 +639,7 @@ export function exportPdf(report: Report): Uint8Array<ArrayBuffer> {
   sky ??= ascii85(PICTURE.base64)
 
   const stream = (dictionary: string, content: string) => `<< ${dictionary}/Length ${content.length} >>\nstream\n${content}\nendstream`
-  const outline = ([['Overview', 'overview'], ['Check coverage', 'coverage'], ['Findings', 'findings'], ['Scenarios', 'scenarios'], ['Evidence', 'e0'], ['Mission record', 'record']] as const)
+  const outline = ([['Overview', 'overview'], [pages.words.title, 'coverage'], ['Findings', 'findings'], ['Scenarios', 'scenarios'], ['Evidence', 'e0'], ['Mission record', 'record']] as const)
     .filter(([, target]) => targets.has(target))
   // Objects 1 to 10 are fixed, then the outline. Each page then takes two: the page and its content.
   const firstPage = 11 + outline.length

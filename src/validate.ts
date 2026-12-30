@@ -4,7 +4,7 @@
  * Note that an empty array is truthy: test `issues.length === 0`.
  */
 import { IssueList, MAX_MISSION_DEPTH, childPath, firstPart, issueTotal, plainDataIssues, type ValidationIssue } from './canonical.ts'
-import { CALLSIGNS, SERVICES, type ContractMission, type MissionInput, type Profile, type Replay, type Report } from './types.ts'
+import { CALLSIGNS, CONTRACT_SERVICES, SERVICES, type ContractMission, type MissionInput, type Profile, type Replay, type Report } from './types.ts'
 
 export const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/
 export const DIGEST_PATTERN = /^[0-9a-f]{64}$/
@@ -354,7 +354,7 @@ export function validateContractMission(input: unknown): ValidationIssue[] {
     {
       version: c.oneOf([2], 'the version for one contract'),
       missionId: c.id,
-      service: c.oneOf(['AEGIS'], 'the service for one contract'),
+      service: c.oneOf(CONTRACT_SERVICES, 'a service for one contract'),
       head: snapshotCheck(c),
       simulation: simulationCheck(c),
     },

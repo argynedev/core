@@ -111,6 +111,8 @@ true
 | `parseJson(bytes)` | Strict UTF-8 and JSON. Returns `{ value, issues }`. |
 | `exportHtml(report)`, `exportMarkdown(report)` | Return a string. |
 | `exportPdf(report)` | Returns a `Uint8Array`. |
+| `assertTrialInput`, `assertTrialResult`, `SCENARIO_IDS`, `NOT_TRIED` | For PROVING GROUND on one contract: what goes into a trial of a copy, and what comes out. They throw a `TypeError`. |
+| `isTrial(report)`, `nothingFound(report)`, `triesOf(report)`, `TRIAL_NOTICE`, `TRIAL_LINE` | What every page says of such a report. `fixtures/tried.ts` has a made-up result for each case. |
 | `CALLSIGNS`, `SERVICES`, `OWL_IDS`, `ID_PATTERN`, `DIGEST_PATTERN`, `MAX_DEPTH`, `MAX_ISSUES`, `MAX_MISSION_DEPTH`, `MAX_RELEASE_NAME` | Constants, alongside every record type. |
 
 **An empty list means valid, and an empty list is truthy.** Test `issues.length === 0`, or use an assert helper.
@@ -162,7 +164,8 @@ The fixtures use two conventions of their own. `pointer` is a JSON Pointer into 
 HTML, Markdown and PDF are built from the report alone, with shared sentences and rules, so they carry the same facts. Each one states whether the result is simulated, shows the coverage and lists every check that was not assessed. An invalid report is refused.
 
 - A report of two releases with `"simulation": false` says "Fixed rule checks of the files that were supplied." The verifier says it too. Only the service that runs a mission may set `simulation: false` in the mission, never the person who supplies the files. A mission takes no other value, and without the field its report is marked as simulated.
-- A report of version 2 is about one contract. It says "Fixed rule checks of what is published for one contract address.", names the contract and its SHA-256 in place of two releases, and evidence says "Read from". The cover shows the address and when it was read. No page speaks of a base, a head or a comparison, except to say that nothing was compared with an earlier version.
+- A FULL SPECTRUM report can hold a contract beside its two versions. `contractPart(report)` gives its address, network and time, and `isOfContract(report, evidence)` says what is about it. Exports then name the contract and not the version, and the notice is "Checks of two versions and of what is published for one contract address."
+- A report of version 2 is about one contract. It says "Checks of what is published for one contract address.", names the contract and its SHA-256 in place of two releases, and evidence says "Read from". The cover shows the address and when it was read. No page speaks of a base, a head or a comparison, except to say that nothing was compared with an earlier version.
 - HTML and PDF have the same parts: a cover with the four numbers, the findings with the highest impact and what to do next, then "Check coverage", "Findings", the pages of evidence and "Mission record". `src/export-pages.ts` decides what stands on them.
 - Findings are numbered F01, F02 and so on by impact, highest first. Markdown and JSON keep the order of the report.
 - Short evidence stands under its finding. Longer evidence has its own pages, and the finding lists each file with a link and a page number. The HTML counts its sections and the PDF its sheets, so the same file can have another number in each.

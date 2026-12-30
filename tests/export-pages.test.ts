@@ -116,7 +116,7 @@ test('each file of a finding has a link and the number of the page with its evid
   }
   const html = exportHtml(value)
   for (let i = 0; i < 30; i++) {
-    const [, target, number] = new RegExp(`href="#p(\\d+)"><span><bdi>source/file-${i}\\.txt</bdi></span><b>(\\d+) `).exec(html)!
+    const [, target, number] = new RegExp(`href="#p(\\d+)"><span><bdi>source/file-${i}\\.txt</bdi></span><b>(\\d+)<i class="go"></i></b>`).exec(html)!
     assert.equal(Number(target), Number(number))
     const section = html.split(`<section id="p${target}"`)[1]!.split('</section>')[0]!
     assert.ok(section.includes(`<h3 class="path"><bdi>source/file-${i}.txt</bdi>`))

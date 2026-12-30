@@ -4,10 +4,12 @@
  */
 import { canonicalBytes } from './canonical.ts'
 import {
-  checkNotice, coverageText, evidencePrinter, identifiersOf, limitsOf, NOT_STATED, noticeOf, outcome, plural, scenarioResults, scenariosOf, visible,
+  BESIDE, checkNotice, coverageText, evidencePrinter, excerptOf, identifiersOf, limitsOf, noFindings, NOT_STATED, noticeOf, outcome, plural, RULE_CHECK_NOTICE, scenarioResults, scenariosOf, visible,
 } from './export-model.ts'
+import { contractPart, contractSource } from './contract-part.ts'
+import { badgesOf, besideScenarios, howManyTried, isTrial, trialNetwork, wordsOf, type TriedBadge } from './trial-part.ts'
 import { digestHex } from './sha256.ts'
-import { CALLSIGNS, OWL_IDS, type Callsign, type Evidence, type Finding, type Report } from './types.ts'
+import { CALLSIGNS, OWL_IDS, type Assessment, type Callsign, type Evidence, type Finding, type Report } from './types.ts'
 import { assertReport } from './validate.ts'
 
 /** Applied to every text of the report. `exact` marks a name that identifies something, where every character counts. */
@@ -15,7 +17,7 @@ export type Show = (text: string, exact: boolean) => string
 
 export interface Chunk {
   id: string
-  /** 'Read from' in a report about one contract, where all evidence comes from the same release. */
+  /** 'Read from' for what comes from a contract, alone or beside two versions. */
   side: 'Base' | 'Head' | 'Release' | 'Read from'
   /** Only where the side does not already say which release it is. */
   release?: string
@@ -60,17 +62,27 @@ export interface EvidencePart { finding: FindingPart; title: string; part: numbe
 
 export interface CheckGroup {
   agent: Callsign
-  status: 'Assessed' | 'Not assessed'
-  checks: { check: string; id: string; reason?: string }[]
+  isOpen: boolean
+  /** The word for it. */
+  status: string
+  /** `badge` only for a scenario of a trial. */
+  checks: { check: string; id: string; reason?: string; badge?: TriedBadge }[]
 }
 
 export interface Pages {
   service: string
   missionId: string
   isSimulated: boolean
-  coverage: string
+  /** A copy of one contract was tried. Then nothing about it is green, and `open` counts scenarios. */
+  isTrial: boolean
+  /** Words for how much was looked at. */
+  words: ReturnType<typeof wordsOf>
+  /** The same at the foot of every page. */
+  foot: string
   isPartial: boolean
   notice: string
+  /** Stands where a report has no finding. */
+  noFindings: string
   /** Only names, each in lines and shortened where it needs more. The record has them in full. */
   names: string[][]
   numbers: { label: string; value: string; isAmber: boolean }[]
@@ -79,6 +91,9 @@ export interface Pages {
   first: { finding: FindingPart; title: string; detail: string[]; recommendation: string[] }[]
   /** How many checks were not assessed. */
   open: number
+  /** That, for the cover. */
+  openText: string
+  scopeLabel: string
   scope: string
   coverageText: string
   groups: CheckGroup[]
@@ -148,12 +163,15 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 /** The name that the platform gives to one contract. Any other name stays as it is. */
 const CONTRACT = /^(0x[0-9a-fA-F]{40}) read at (\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):([0-5]\d):[0-5]\dZ$/
 
-/** The one contract on the cover: its whole address in two equal lines, and when it was read. */
-function contractNames(release: string, show: Show, more: string): string[][] {
+/** A whole address in two equal lines. */
+const addressLines = (address: string): string[] => [address.slice(0, 21), address.slice(21)]
+/** The one contract on the cover: its whole address, its network where the report states it, and when it was read. */
+function contractNames(release: string, show: Show, more: string, network?: string): string[][] {
   const [, address, year, month, day, hour, minute] = CONTRACT.exec(release) ?? []
   if (address === undefined) return [['Contract', ...nameLines(show(release, true), NAME_COLUMNS.first, 2, more)]]
   return [
-    ['Contract', address.slice(0, 21), address.slice(21)],
+    ['Contract', ...addressLines(address)],
+    ...(network === undefined ? [] : [nameLines(`on ${network}`, NAME_COLUMNS.other, 2, more)]),
     [`read on ${Number(day)} ${MONTHS[Number(month) - 1]} ${year}, ${hour}:${minute} UTC`],
   ].map((lines) => lines.map((line) => show(line, false)))
 }
@@ -212,7 +230,9 @@ export function buildPages(report: Report, show: Show = visible): Pages {
   /** Only of a pair. */
   const releases = report.version === 1 ? report.releases : undefined
   const assessments = report.assessments ?? []
-  const open = assessments.filter((a) => a.status === 'not_assessed').length
+  /** Empty for every other service. */
+  const tried = badgesOf(report)
+  const open = tried.length > 0 ? tried.filter(({ badge }) => badge === 'Not tried').length : assessments.filter((a) => a.status === 'not_assessed').length
   const records = new Map(report.evidence.map((e) => [e.id, e]))
 
   const sideOf = (release: string) =>
@@ -222,9 +242,12 @@ export function buildPages(report: Report, show: Show = visible): Pages {
   const prepare = (e: Evidence) => {
     let known = prepared.get(e.id)
     if (!known) {
-      const side = sideOf(e.release)
-      const excerpt = e.excerpt === undefined ? undefined : show(e.excerpt, false)
-      known = { path: show(e.path, true), chunk: {
+      const source = contractSource(report, e)
+      const side = source ? 'Read from' : sideOf(e.release)
+      const written = excerptOf(report, e)
+      const excerpt = written === undefined ? undefined : show(written, false)
+      const path = !source ? show(e.path, true) : [show(source.name, false), ...(source.file === undefined ? [] : [show(source.file, true)])].join(', ')
+      known = { path, chunk: {
         id: e.id, side, sameAsBase: false, lines: excerpt === undefined ? 0 : countLines(excerpt),
         ...(side === 'Release' && { release: show(e.release, true) }),
         ...(e.pointer !== undefined && { pointer: e.pointer === '' ? '' : show(e.pointer, true) }),
@@ -304,9 +327,19 @@ export function buildPages(report: Report, show: Show = visible): Pages {
     return part
   })
 
-  const groups = (['assessed', 'not_assessed'] as const).flatMap((status) => CALLSIGNS.flatMap((agent): CheckGroup[] => {
+  const words = wordsOf(report)
+  const groupOfTrial = (agent: Callsign, status: string, all: { check: Assessment; badge?: TriedBadge }[]): CheckGroup[] => {
+    const checks = all.filter(({ check }) => check.agent === agent)
+    return checks.length === 0 ? [] : [{ agent, status, isOpen: false, checks: checks.map(({ check, badge }) => ({
+      check: show(check.check, false), id: check.id, reason: show(check.reason ?? `Reason: ${NOT_STATED.toLowerCase()}.`, false), ...(badge && { badge }),
+    })) }]
+  }
+  const groups = tried.length > 0 ? [
+    ...(['NEXUS', 'SENTINEL'] as const).flatMap((agent) => groupOfTrial(agent, words.title, tried)),
+    ...CALLSIGNS.flatMap((agent) => groupOfTrial(agent, BESIDE, besideScenarios(report).map((check) => ({ check })))),
+  ] : (['assessed', 'not_assessed'] as const).flatMap((status) => CALLSIGNS.flatMap((agent): CheckGroup[] => {
     const checks = assessments.filter((a) => a.agent === agent && a.status === status)
-    return checks.length === 0 ? [] : [{ agent, status: status === 'assessed' ? 'Assessed' : 'Not assessed', checks: checks.map((a) => ({
+    return checks.length === 0 ? [] : [{ agent, isOpen: status !== 'assessed', status: status === 'assessed' ? words.assessed : words.notAssessed, checks: checks.map((a) => ({
       check: show(a.check, false), id: a.id,
       ...(a.reason !== undefined ? { reason: show(a.reason, false) } : status === 'not_assessed' && { reason: `Reason: ${NOT_STATED.toLowerCase()}.` }),
     })) }]
@@ -321,26 +354,35 @@ export function buildPages(report: Report, show: Show = visible): Pages {
   const named = [source, releases?.head.release].filter((name) => name !== undefined && name !== '').map((name) => show(name!, true))
   const results = scenarioResults(report)
   const isPartial = report.coverage === 'partial'
+  const beside = contractPart(report), network = trialNetwork(report)
   return {
     service: report.service, missionId: report.missionId, isSimulated: report.simulation, version: report.version,
-    coverage: report.coverage, isPartial,
+    isTrial: isTrial(report), words, foot: words.foot[report.coverage], isPartial,
     notice: noticeOf(report),
-    names: report.version === 2 ? contractNames(report.releases.head.release, show, more) : base === undefined ? [] : [
+    names: report.version === 2 ? contractNames(report.releases.head.release, show, more, network) : base === undefined ? [] : [
       ...named.map((name, i) => nameLines(name, i === 0 ? NAME_COLUMNS.first : NAME_COLUMNS.other, named.length === 1 ? 3 : 2, more)),
       base.length + 14 <= NAME_COLUMNS.other ? [`compared with ${base}`] : ['compared with', ...nameLines(base, NAME_COLUMNS.other, 2, more)],
     ],
-    numbers: [
-      { label: 'Coverage', value: isPartial ? 'Partial' : 'Complete', isAmber: isPartial },
-      { label: 'Assessed', value: report.assessments ? `${assessments.length - open} / ${assessments.length}` : 'Not stated', isAmber: false },
+    numbers: tried.length > 0 ? [
+      { label: words.coverage, value: String(tried.length), isAmber: false },
+      ...(['Found', 'Nothing found', 'Not tried'] as const).map((badge) => {
+        const count = tried.filter((one) => one.badge === badge).length
+        return { label: badge, value: String(count), isAmber: count > 0 && badge !== 'Nothing found' }
+      }),
+    ] : [
+      { label: words.coverage, value: isPartial ? words.partial : words.complete, isAmber: isPartial },
+      { label: words.assessed, value: report.assessments ? `${assessments.length - open} / ${assessments.length}` : 'Not stated', isAmber: false },
       { label: 'Findings', value: String(findings.length), isAmber: false },
-      { label: 'Not assessed', value: report.assessments ? String(open) : 'Not stated', isAmber: open > 0 || !report.assessments },
+      { label: words.notAssessed, value: report.assessments ? String(open) : 'Not stated', isAmber: open > 0 || !report.assessments },
     ],
+    noFindings: noFindings(report),
     findingsLabel: !isRanked || highest === undefined ? '' : highest === 'info' ? 'Informational' : `Highest impact ${highest}`,
     first: findings.slice(0, COVER_FINDINGS).map((finding) => ({
       finding, title: short(finding.title, 160, more), detail: sentences(finding.detail ?? '', 260), recommendation: sentences(finding.recommendation ?? '', 180),
     })),
-    open,
-    scope: `${report.simulation ? `This report covers only the checks it lists, on ${report.version === 2 ? 'what is published for one contract' : 'the inputs that were supplied'}.` : checkNotice(report)}`,
+    open, openText: tried.length > 0 ? `${howManyTried(report)} The reasons stand under ${words.title}.` : `${open === 1 ? '1 check was' : `${open} checks were`} not assessed. Check coverage gives ${open === 1 ? 'the reason' : 'the reason for each'}.`,
+    scopeLabel: report.simulation || checkNotice(report) !== RULE_CHECK_NOTICE ? 'Scope' : 'Scope / Fixed rules',
+    scope: `${report.simulation ? `This report covers only the checks it lists, on ${isTrial(report) ? 'a copy of one contract' : report.version === 2 ? 'what is published for one contract' : 'the inputs that were supplied'}.` : noticeOf(report)}${beside ? show(` Contract ${beside.address} on ${beside.network}.`, false) : ''}`,
     coverageText: coverageText(report), groups, findings, evidence,
     scenarios: scenariosOf(report).map((s, i) => ({
       role: show(s.role, false), action: show(s.action, false), expected: outcome(s.expected), observed: outcome(s.observed),
@@ -356,8 +398,7 @@ export function buildPages(report: Report, show: Show = visible): Pages {
   }
 }
 
-/** On the cover, for the checks that were not assessed and for an action whose first sentence is too long to stand there. */
-export const openText = (open: number) => (open === 1 ? '1 check was not assessed. Check coverage gives the reason.' : `${open} checks were not assessed. Check coverage gives the reason for each.`)
+/** On the cover, for an action whose first sentence is too long to stand there. */
 export const LONG_ACTION = 'The recommended action stands under Findings.'
 
 export const owlName = (agent: Callsign) => `${agent} \u00b7 ${OWL_IDS[agent]}`

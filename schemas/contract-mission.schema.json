@@ -19,7 +19,10 @@
       "$ref": "mission.schema.json#/$defs/id"
     },
     "service": {
-      "const": "AEGIS"
+      "enum": [
+        "AEGIS",
+        "PROVING GROUND"
+      ]
     },
     "head": {
       "$ref": "mission.schema.json#/$defs/snapshot"

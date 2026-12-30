@@ -53,11 +53,15 @@ export interface MissionInput {
   simulation?: false
 }
 
+/** What can be done with one contract alone. PROVING GROUND then tries a copy of it, and does not compare recorded scenarios. */
+export const CONTRACT_SERVICES = ['AEGIS', 'PROVING GROUND'] as const satisfies readonly Service[]
+export type ContractService = (typeof CONTRACT_SERVICES)[number]
+
 /** Made by the platform only. No request from outside can have this form. */
 export interface ContractMission {
   version: 2
   missionId: string
-  service: 'AEGIS'
+  service: ContractService
   /** The one release. It has the name of the later one of a pair, so that evidence and digests work the same way. */
   head: ReleaseSnapshot
   /** As in MissionInput. */

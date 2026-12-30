@@ -11,3 +11,7 @@ export { parseJson, parseReport, type Parsed } from './parse.ts'
 export { exportHtml } from './export-html.ts'
 export { exportMarkdown } from './export-markdown.ts'
 export { exportPdf } from './export-pdf.ts'
+export { contractPart, contractSource, isOfContract, type ContractPart } from './contract-part.ts'
+export { badgesOf, howManyTried, isTrial, nothingFound, trialNetwork, TRIAL_LINE, TRIAL_NOTICE, TRIED_CHECK, triesOf, triesSentence, type BadgedScenario, type TriedBadge } from './trial-part.ts'
+// `Scenario` is already the name of a recorded scenario in a mission.
+export { SCENARIO_IDS, NOT_TRIED, assertTrialInput, assertTrialResult, type ScenarioId, type NotTried, type TrialInput, type TrialResult, type Tried, type Step, type Way, type Scenario as TriedScenario } from './tried.ts'

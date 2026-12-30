@@ -4,8 +4,10 @@
  * Text in the blocks is untrusted and unescaped: the renderer escapes every string it is given, labels included.
  */
 import { canonicalBytes } from './canonical.ts'
+import { contractPart, contractSource } from './contract-part.ts'
 import { NAME } from './name.ts'
 import { digestHex } from './sha256.ts'
+import { badgesOf, besideScenarios, howManyTried, isOfTrial, isTrial, nothingFound, stepLines, trialNetwork, TRIAL_LINE, TRIAL_NOTICE, wordsOf } from './trial-part.ts'
 import { OWL_IDS, type Callsign, type Evidence, type Report, type Scenario } from './types.ts'
 import { assertReport } from './validate.ts'
 
@@ -27,13 +29,15 @@ export const RULE_CHECK_NOTICE =
   'Fixed rule checks of the files that were supplied.'
 
 /** For a report about one contract, where nobody supplied files. */
-export const CONTRACT_NOTICE = 'Fixed rule checks of what is published for one contract address.'
+export const CONTRACT_NOTICE = 'Checks of what is published for one contract address.'
+/** For FULL SPECTRUM with a contract. Its source is not supplied by anybody, and not every finding about it comes from a rule. */
+export const BOTH_NOTICE = 'Checks of two versions and of what is published for one contract address.'
 const SIMULATED_CONTRACT_NOTICE = `SIMULATED RESULT. ${NAME} produced this report locally. It is not a production result.`
 
 /** What was checked, for a report that is not marked as simulated. */
-export const checkNotice = (report: Report): string => (report.version === 2 ? CONTRACT_NOTICE : RULE_CHECK_NOTICE)
+export const checkNotice = (report: Report): string => (isTrial(report) ? TRIAL_NOTICE : report.version === 2 ? CONTRACT_NOTICE : contractPart(report) ? BOTH_NOTICE : RULE_CHECK_NOTICE)
 export const noticeOf = (report: Report): string =>
-  !report.simulation ? checkNotice(report) : report.version === 2 ? SIMULATED_CONTRACT_NOTICE : SIMULATED_NOTICE
+  `${!report.simulation ? checkNotice(report) : report.version === 2 ? SIMULATED_CONTRACT_NOTICE : SIMULATED_NOTICE}${isTrial(report) ? ` ${TRIAL_LINE}` : ''}`
 
 /** The title of the file, for a browser tab or a PDF reader. */
 export const fileTitle = (report: Report): string => `${report.simulation ? 'Simulated ' : ''}${NAME} report ${report.missionId}`
@@ -56,20 +60,25 @@ export function visible(text: string): string {
 }
 
 /** Sentences that every format uses. */
-export const NO_FINDINGS = 'No findings were recorded. That only covers the checks listed in this report.'
+const NO_FINDINGS = 'No findings were recorded. That only covers the checks listed in this report.'
+export const noFindings = (report: Report): string => (isTrial(report) ? nothingFound(report) : NO_FINDINGS)
 export const LIMITS_TITLE = 'What this report does not show'
 export const LIMITS =
   'This report describes only the checks it lists, on the inputs that were supplied.'
 const CONTRACT_LIMITS =
   'This report describes only the checks it lists, on what is published for one contract. Nothing was compared with an earlier version.'
-export const limitsOf = (report: Report): string => (report.version === 2 ? CONTRACT_LIMITS : LIMITS)
+const TRIAL_LIMITS = 'This report describes only what was tried on a copy of one contract.'
+export const limitsOf = (report: Report): string => (isTrial(report) ? TRIAL_LIMITS : report.version === 2 ? CONTRACT_LIMITS : LIMITS)
 export const DIGEST_LIMITS =
   'The digest belongs to the canonical JSON report, not to this file. A matching digest shows that a JSON copy is unaltered. It does not show who issued the report.'
 
 const COMPLETE = 'Complete for the checks listed'
+/** Over what a trial read, which is none of its scenarios. */
+export const BESIDE = 'The published source'
 
 /** What the report says about checks that were not assessed. */
 export function notAssessedText(report: Report, runs = ' See the agent runs below.'): string {
+  if (isTrial(report) && badgesOf(report).length > 0) return howManyTried(report)
   const skipped = (report.assessments ?? []).filter((a) => a.status === 'not_assessed').length
   if (skipped > 0) return `${plural(skipped, 'check')} could not be assessed.`
   if (!report.assessments) {
@@ -83,7 +92,7 @@ export function notAssessedText(report: Report, runs = ' See the agent runs belo
 
 /** For the page that lists every check. */
 export const coverageText = (report: Report): string =>
-  `${report.coverage === 'complete' ? `${COMPLETE}. ` : ''}${notAssessedText(report, report.agents?.length ? ' See the OWL runs in the mission record.' : '')}`
+  `${report.coverage === 'complete' && !isTrial(report) ? `${COMPLETE}. ` : ''}${notAssessedText(report, report.agents?.length ? ' See the OWL runs in the mission record.' : '')}${isTrial(report) ? ` ${TRIAL_LINE}` : ''}`
 
 /** A report about one contract has none. */
 export const scenariosOf = (report: Report): Scenario[] => (report.version === 1 ? report.scenarios ?? [] : [])
@@ -122,12 +131,22 @@ export function evidencePrinter<T>(): (item: Evidence, finding: T) => T | undefi
   }
 }
 
+/** What an excerpt says, as it is shown. */
+export const excerptOf = (report: Report, item: Evidence): string | undefined => (item.excerpt !== undefined && isOfTrial(report, item) ? stepLines(item.excerpt) : item.excerpt)
+
 /** The releases with their digests, or the one contract. */
 export function identifiersOf(report: Report): Row[] {
-  if (report.version === 2) return [['Contract', report.releases.head.release, true], ['Contract SHA-256', report.releases.head.digest]]
+  if (report.version === 2) {
+    const network = trialNetwork(report)
+    return [['Contract', report.releases.head.release, true], ...(network === undefined ? [] : [['Network', network] as Row]), ['Contract SHA-256', report.releases.head.digest]]
+  }
   if (!report.releases) return []
   const { base, head } = report.releases
-  return [['Base release', base.release, true], ['Base SHA-256', base.digest], ['Head release', head.release, true], ['Head SHA-256', head.digest]]
+  const contract = contractPart(report)
+  return [
+    ['Base release', base.release, true], ['Base SHA-256', base.digest], ['Head release', head.release, true], ['Head SHA-256', head.digest],
+    ...(contract ? [['Contract', `${contract.address} on ${contract.network}, read at ${contract.readAt}`] as Row] : []),
+  ]
 }
 
 function blocks(report: Report): Block[] {
@@ -139,7 +158,10 @@ function blocks(report: Report): Block[] {
 
   const assessments = report.assessments ?? []
   const skipped = assessments.filter((a) => a.status === 'not_assessed')
+  const words = wordsOf(report)
   const assessed = assessments.filter((a) => a.status === 'assessed')
+  /** Empty for every other service. */
+  const tried = badgesOf(report)
   const evidence = new Map(report.evidence.map((e) => [e.id, e]))
   const printedElsewhere = evidencePrinter<string>()
 
@@ -148,23 +170,37 @@ function blocks(report: Report): Block[] {
   facts(
     ['Mission', report.missionId],
     ['Service', report.service],
-    ['Coverage', report.coverage === 'complete' ? COMPLETE : 'Partial'],
-    ['Findings', String(report.findings.length)],
-    ['Not assessed', report.assessments ? String(skipped.length) : NOT_STATED],
+    ...(tried.length > 0 ? [
+      ['Findings', String(report.findings.length)], [words.coverage, String(tried.length)],
+      ...(['Found', 'Nothing found', 'Not tried'] as const).map((badge): Row => [badge, String(tried.filter((one) => one.badge === badge).length)]),
+    ] as Row[] : [
+      [words.coverage, report.coverage === 'partial' ? words.partial : COMPLETE],
+      ['Findings', String(report.findings.length)],
+      [words.notAssessed, report.assessments ? String(skipped.length) : NOT_STATED],
+    ] as Row[]),
     ...identifiersOf(report),
     ['Format', `Report version ${report.version}`],
   )
 
-  heading(2, 'Not assessed')
-  say(notAssessedText(report))
-  for (const item of skipped) {
-    heading(3, item.check)
-    facts(['Reason', item.reason ?? NOT_STATED], ['Agent', owl(item.agent)], ['Assessment', item.id])
+  if (tried.length > 0) {
+    heading(2, words.title)
+    say(notAssessedText(report))
+    for (const { badge, check } of tried) {
+      heading(3, check.check)
+      facts(['Result', badge], [badge === 'Not tried' ? 'Reason' : 'What happened', check.reason ?? NOT_STATED], ['Agent', owl(check.agent)], ['Assessment', check.id])
+    }
+  } else {
+    heading(2, words.notAssessed)
+    say(notAssessedText(report))
+    for (const item of skipped) {
+      heading(3, item.check)
+      facts(['Reason', item.reason ?? NOT_STATED], ['Agent', owl(item.agent)], ['Assessment', item.id])
+    }
   }
 
   heading(2, 'Findings')
   if (report.findings.length === 0) {
-    say(NO_FINDINGS)
+    say(noFindings(report))
   }
   for (const finding of report.findings) {
     heading(3, finding.title)
@@ -183,18 +219,24 @@ function blocks(report: Report): Block[] {
         facts(['Evidence', item.id], ['Details', `Printed in full under finding ${first}`])
         continue
       }
+      const source = contractSource(report, item)
       facts(
         ['Evidence', item.id],
-        ['Path', item.path, true],
-        [report.version === 2 ? 'Read from' : 'Release', item.release, true],
+        ...(!source ? [['Path', item.path, true], [report.version === 2 ? 'Read from' : 'Release', item.release, true]] as Row[]
+          : [source.file === undefined ? undefined : ['Path', source.file, true] as Row, ['Read from', source.name] as Row]),
         item.pointer === undefined ? undefined : ['Pointer', item.pointer === '' ? 'Whole value' : item.pointer, true],
-        item.excerpt === undefined ? undefined : ['Excerpt', item.excerpt === '' ? 'Empty' : item.excerpt],
+        item.excerpt === undefined ? undefined : ['Excerpt', item.excerpt === '' ? 'Empty' : excerptOf(report, item)!],
       )
     }
   }
 
-  if (assessed.length > 0) {
-    heading(2, 'Assessed checks')
+  const beside = besideScenarios(report)
+  if (tried.length > 0 && beside.length > 0) {
+    heading(2, BESIDE)
+    for (const item of beside) facts([item.status === 'assessed' ? 'Read' : 'Could not be read', item.reason ?? NOT_STATED], ['Agent', owl(item.agent)], ['Assessment', item.id])
+  }
+  if (tried.length === 0 && assessed.length > 0) {
+    heading(2, words.done)
     for (const item of assessed) {
       facts(
         ['Check', item.check],
